@@ -24,6 +24,7 @@ export interface PrehabExercise {
   note?: string;         // e.g. "progression (2–3×/week)"
   weightStep?: number;   // loaded only: ± increment (default 2.5)
   unit?: "kg" | "steps"; // loaded only: what the number counts (default kg; "steps" = steps from a band's anchor)
+  loadLabel?: string;    // loaded kg only: label under the load box (default "kg in hand")
   levels?: PrehabLevel[];   // when present → progression exercise (active level overrides top-level kind/sets/etc.)
 }
 
@@ -191,6 +192,7 @@ export const PREHAB_SECTIONS: PrehabSectionDef[] = [
         tags: ["short-range squeeze", "IR → abduct+rotate → abduct", "then stretch"],
         note: "squeeze-then-stretch, 2×/week · add ankle wt to progress",
         weightStep: 0.5,
+        loadLabel: "kg on ankle",
       },
       {
         id: "split-squat-hold",

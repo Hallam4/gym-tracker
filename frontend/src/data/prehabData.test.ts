@@ -81,3 +81,10 @@ describe("shoulderrehab section (Adham's prescription)", () => {
     expect(byId["sr-banded-ir-90"].weightStep).toBe(1);
   });
 });
+
+describe("load labels", () => {
+  it("the outer-hip drop set is an ankle weight, not a weight in the hand", () => {
+    const hip = PREHAB_SECTIONS.flatMap((s) => s.exercises).find((e) => e.id === "outer-hip-drop-set")!;
+    expect(hip.loadLabel).toBe("kg on ankle");
+  });
+});

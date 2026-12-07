@@ -132,9 +132,20 @@ export function effectiveWeight(entry: ExerciseEntry | undefined, last: LastLoad
   return last?.weight ?? "";
 }
 
+/** The unit as a word for this value: "kg", or "step" for exactly 1 and "steps" otherwise. */
+export function unitWord(unit: "kg" | "steps", value: string): string {
+  if (unit === "kg") return "kg";
+  return parseFloat(value) === 1 ? "step" : "steps";
+}
+
+/** The label under the load box. kg cards default to "kg in hand"; an exercise can override it (e.g. an ankle weight). */
+export function loadLabel(unit: "kg" | "steps", value: string, kgLabel = "kg in hand"): string {
+  return unit === "kg" ? kgLabel : `${unitWord(unit, value)} from anchor`;
+}
+
 export function formatLastTime(last: LastLoad, unit: "kg" | "steps"): string {
   const d = new Date(last.date + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return `last time ${last.weight} ${unit} · ${d}`;
+  return `last time ${last.weight} ${unitWord(unit, last.weight)} · ${d}`;
 }
 
 export function buildLogEntry(

@@ -6,6 +6,7 @@ import {
   clampLevel, activeExercise, DayState,
   weekStartMonday, shoulderRehabThisWeek, LogEntry, sessionTotal,
   sanitizeWeightDraft, commitWeight, stepWeight, lastLoads, effectiveWeight, formatLastTime,
+  unitWord, loadLabel,
 } from "./prehabSession";
 
 const srExercise = PREHAB_SECTIONS[0].exercises[0]; // sr-prone-ha from shoulderrehab, sets: 3
@@ -275,5 +276,21 @@ describe("buildLogEntry — only loaded levels log a load", () => {
   it("the loaded back-extension level (5) does log it", () => {
     const e = buildLogEntry(day({ "back-ext-progression": { setsDone: 3 } }), { "back-ext-progression": 5 }, last);
     expect(e.detail!.weights).toEqual({ "back-ext-progression": "10" });
+  });
+});
+
+describe("load wording", () => {
+  it("says 1 step, not 1 steps", () => {
+    expect(formatLastTime({ weight: "1", date: "2026-12-06" }, "steps")).toBe("last time 1 step · 6 Dec");
+    expect(unitWord("steps", "1")).toBe("step");
+    expect(unitWord("steps", "0")).toBe("steps");
+    expect(unitWord("steps", "2")).toBe("steps");
+    expect(unitWord("kg", "1")).toBe("kg");
+  });
+  it("labels the box by what the load is", () => {
+    expect(loadLabel("steps", "1")).toBe("step from anchor");
+    expect(loadLabel("steps", "3")).toBe("steps from anchor");
+    expect(loadLabel("kg", "2.5")).toBe("kg in hand");
+    expect(loadLabel("kg", "1.5", "kg on ankle")).toBe("kg on ankle");
   });
 });

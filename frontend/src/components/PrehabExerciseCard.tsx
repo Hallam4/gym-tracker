@@ -46,7 +46,7 @@ export default function PrehabExerciseCard({ exercise, entry, last, onSetsDone, 
 
       {/* Weight adjuster (loaded only) */}
       {exercise.kind === "loaded" && (
-        <WeightAdjuster weight={weight} step={exercise.weightStep ?? 2.5} unit={unit} onWeightChange={onWeightChange} />
+        <WeightAdjuster weight={weight} step={exercise.weightStep ?? 2.5} unit={unit} kgLabel={exercise.loadLabel} onWeightChange={onWeightChange} />
       )}
 
       {/* Set buttons */}

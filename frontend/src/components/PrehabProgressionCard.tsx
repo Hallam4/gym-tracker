@@ -90,7 +90,7 @@ export default function PrehabProgressionCard({ exercise, level, entry, last, on
         <div className="text-xs text-gray-500 mt-3">{formatLastTime(last, unit)}</div>
       )}
       {lvl.kind === "loaded" && (
-        <WeightAdjuster weight={weight} step={lvl.weightStep ?? 2.5} unit={unit} onWeightChange={onWeightChange} />
+        <WeightAdjuster weight={weight} step={lvl.weightStep ?? 2.5} unit={unit} kgLabel={exercise.loadLabel} onWeightChange={onWeightChange} />
       )}
       <SetButtonGrid sets={lvl.sets} setsDone={setsDone} label={lvl.name} onSetsDone={onSetsDone} />
     </div>
