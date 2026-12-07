@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { PREHAB_SECTIONS, SectionId, PrehabExercise } from "../data/prehabData";
 import { usePrehabSession } from "../hooks/usePrehabSession";
 import { useSessionTimer } from "../hooks/useSessionTimer";
-import { overallProgress, sectionProgress, activeExercise, shoulderRehabThisWeek, sessionTotal } from "../lib/prehabSession";
+import { overallProgress, sectionProgress, activeExercise, shoulderRehabThisWeek, sessionTotal, lastLoads } from "../lib/prehabSession";
 import { usePrehabLevels } from "../hooks/usePrehabLevels";
 import SessionTimer from "./SessionTimer";
 import PrehabSection from "./PrehabSection";
@@ -41,6 +41,8 @@ export default function PrehabTab() {
   const srToday = sectionProgress("shoulderrehab", day, levels);
   const srWeek = shoulderRehabThisWeek(log, day.date);
   const hasProgress = overall.done > 0 || srToday.done > 0;
+  // Last session's load per exercise (sessions before today): prefills the cards and fills untouched loads on save.
+  const last = lastLoads(log, day.date);
 
   // Look up an exercise to decide whether logging a set should start a rest.
   const exById = (exId: string): PrehabExercise | undefined =>
@@ -58,7 +60,7 @@ export default function PrehabTab() {
 
   const handleComplete = () => {
     setErrorDismissed(false);
-    completeSession(levels);
+    completeSession(levels, last);
   };
 
   return (
@@ -95,6 +97,7 @@ export default function PrehabTab() {
           day={day}
           progress={sectionProgress(section.id, day, levels)}
           levels={levels}
+          last={last}
           open={open[section.id]}
           onToggle={() => setOpen((o) => ({ ...o, [section.id]: !o[section.id] }))}
           onSetsDone={handleSetsDone}

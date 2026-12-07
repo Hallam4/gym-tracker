@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, PrehabCompleteRequest } from "../api/gym";
-import { DayState, LogEntry, emptyDayState, rollIfNewDay, buildLogEntry } from "../lib/prehabSession";
+import { DayState, LogEntry, LastLoad, emptyDayState, rollIfNewDay, buildLogEntry } from "../lib/prehabSession";
 
 const DAY_KEY = "gym-prehab-v2-today";
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -29,8 +29,8 @@ export function usePrehabSession() {
   });
 
   const mutation = useMutation({
-    mutationFn: (levels: Record<string, number>) =>
-      api.completePrehab(buildLogEntry(day, levels) as PrehabCompleteRequest),
+    mutationFn: ({ levels, last }: { levels: Record<string, number>; last: Record<string, LastLoad> }) =>
+      api.completePrehab(buildLogEntry(day, levels, last) as PrehabCompleteRequest),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["prehab-history"] }),
   });
 
@@ -49,7 +49,10 @@ export function usePrehabSession() {
     setDay((d) => ({ ...d, notes }));
   }, []);
 
-  const completeSession = useCallback((levels: Record<string, number>) => { mutation.mutate(levels); }, [mutation]);
+  const completeSession = useCallback(
+    (levels: Record<string, number>, last: Record<string, LastLoad> = {}) => { mutation.mutate({ levels, last }); },
+    [mutation],
+  );
 
   return {
     day,

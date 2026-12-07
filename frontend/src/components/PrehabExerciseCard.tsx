@@ -1,18 +1,20 @@
 import { PrehabExercise } from "../data/prehabData";
-import { ExerciseEntry } from "../lib/prehabSession";
+import { ExerciseEntry, LastLoad, effectiveWeight, formatLastTime } from "../lib/prehabSession";
 import SetButtonGrid from "./SetButtonGrid";
 import WeightAdjuster from "./WeightAdjuster";
 
 interface Props {
   exercise: PrehabExercise;
   entry?: ExerciseEntry;
+  last?: LastLoad;           // last session's load (before today), for the prefill + "last time" line
   onSetsDone: (setsDone: number) => void;
   onWeightChange: (weight: string) => void;
 }
 
-export default function PrehabExerciseCard({ exercise, entry, onSetsDone, onWeightChange }: Props) {
+export default function PrehabExerciseCard({ exercise, entry, last, onSetsDone, onWeightChange }: Props) {
   const setsDone = entry?.setsDone ?? 0;
-  const weight = entry?.weight ?? "";
+  const weight = effectiveWeight(entry, last);
+  const unit = exercise.unit ?? "kg";
   const allDone = setsDone >= exercise.sets;
 
   return (
@@ -36,12 +38,15 @@ export default function PrehabExerciseCard({ exercise, entry, onSetsDone, onWeig
               <span className="text-xs bg-amber-900/40 text-amber-300 px-1.5 py-0.5 rounded">{exercise.note}</span>
             )}
           </div>
+          {exercise.kind === "loaded" && last && (
+            <div className="text-xs text-gray-500 mt-1.5">{formatLastTime(last, unit)}</div>
+          )}
         </div>
       </div>
 
       {/* Weight adjuster (loaded only) */}
       {exercise.kind === "loaded" && (
-        <WeightAdjuster weight={weight} step={exercise.weightStep ?? 2.5} onWeightChange={onWeightChange} />
+        <WeightAdjuster weight={weight} step={exercise.weightStep ?? 2.5} unit={unit} onWeightChange={onWeightChange} />
       )}
 
       {/* Set buttons */}

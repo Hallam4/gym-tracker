@@ -1,5 +1,5 @@
 import { PrehabSectionDef } from "../data/prehabData";
-import { DayState, SectionProgress } from "../lib/prehabSession";
+import { DayState, LastLoad, SectionProgress } from "../lib/prehabSession";
 import PrehabExerciseCard from "./PrehabExerciseCard";
 import PrehabProgressionCard from "./PrehabProgressionCard";
 
@@ -8,6 +8,7 @@ interface Props {
   day: DayState;
   progress: SectionProgress;
   levels: Record<string, number>;
+  last: Record<string, LastLoad>;
   onLevelChange: (exId: string, level: number) => void;
   open: boolean;
   onToggle: () => void;
@@ -15,7 +16,7 @@ interface Props {
   onWeightChange: (exId: string, weight: string) => void;
 }
 
-export default function PrehabSection({ section, day, progress, levels, onLevelChange, open, onToggle, onSetsDone, onWeightChange }: Props) {
+export default function PrehabSection({ section, day, progress, levels, last, onLevelChange, open, onToggle, onSetsDone, onWeightChange }: Props) {
   const complete = progress.done === progress.total;
   return (
     <div className="mb-3">
@@ -45,6 +46,7 @@ export default function PrehabSection({ section, day, progress, levels, onLevelC
                 exercise={ex}
                 level={levels[ex.id] ?? 1}
                 entry={day.entries[ex.id]}
+                last={last[ex.id]}
                 onLevelChange={(lvl) => onLevelChange(ex.id, lvl)}
                 onSetsDone={(setsDone) => onSetsDone(ex.id, setsDone)}
                 onWeightChange={(w) => onWeightChange(ex.id, w)}
@@ -54,6 +56,7 @@ export default function PrehabSection({ section, day, progress, levels, onLevelC
                 key={ex.id}
                 exercise={ex}
                 entry={day.entries[ex.id]}
+                last={last[ex.id]}
                 onSetsDone={(setsDone) => onSetsDone(ex.id, setsDone)}
                 onWeightChange={(w) => onWeightChange(ex.id, w)}
               />
