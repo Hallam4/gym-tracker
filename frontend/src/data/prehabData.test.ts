@@ -71,4 +71,13 @@ describe("shoulderrehab section (Adham's prescription)", () => {
       expect(e.levels).toBeUndefined();
     }
   });
+  it("dumbbell exercises step 2.5 kg; banded IR counts steps from the anchor", () => {
+    const byId = Object.fromEntries(sr.exercises.map((e) => [e.id, e]));
+    for (const id of ["sr-prone-ha", "sr-prone-l", "sr-prone-t", "sr-supine-rotation", "sr-side-lying-er", "sr-scaption"]) {
+      expect(byId[id].weightStep).toBe(2.5);
+      expect(byId[id].unit ?? "kg").toBe("kg");
+    }
+    expect(byId["sr-banded-ir-90"].unit).toBe("steps");
+    expect(byId["sr-banded-ir-90"].weightStep).toBe(1);
+  });
 });
