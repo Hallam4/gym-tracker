@@ -265,3 +265,15 @@ describe("buildLogEntry — prefilled loads", () => {
     expect(buildLogEntry(day({ "sr-prone-l": { setsDone: 0, weight: "3.6" } }), {}, last).detail!.weights).toEqual({});
   });
 });
+
+describe("buildLogEntry — only loaded levels log a load", () => {
+  const last = { "back-ext-progression": { weight: "10", date: "2026-12-06" } };
+  it("a bodyweight back-extension level logs no load, even with a prefill", () => {
+    const e = buildLogEntry(day({ "back-ext-progression": { setsDone: 2 } }), { "back-ext-progression": 4 }, last);
+    expect(e.detail!.weights).toEqual({});
+  });
+  it("the loaded back-extension level (5) does log it", () => {
+    const e = buildLogEntry(day({ "back-ext-progression": { setsDone: 3 } }), { "back-ext-progression": 5 }, last);
+    expect(e.detail!.weights).toEqual({ "back-ext-progression": "10" });
+  });
+});

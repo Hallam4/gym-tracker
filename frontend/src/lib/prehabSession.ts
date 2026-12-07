@@ -146,10 +146,13 @@ export function buildLogEntry(
     PREHAB_SECTIONS.filter((s) => s.daily !== false).map((s) => [s.id, sectionProgress(s.id, state, levels)])
   ) as Record<SectionId, SectionProgress>;
   const overall = overallProgress(state, levels);
-  // Only exercises actually done today log a load (typed, or carried over untouched).
+  // Only exercises actually done today log a load (typed, or carried over untouched),
+  // and only at a level that uses one: a bodyweight back-extension level logs no kg.
   const weights: Record<string, string> = {};
   for (const [exId, entry] of Object.entries(state.entries)) {
     if (entry.setsDone < 1) continue;
+    const def = PREHAB_SECTIONS.flatMap((s) => s.exercises).find((e) => e.id === exId);
+    if (def && activeExercise(def, levels[exId] ?? 1).kind !== "loaded") continue;
     const w = effectiveWeight(entry, last[exId]);
     if (w !== "") weights[exId] = w;
   }
