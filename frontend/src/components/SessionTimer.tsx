@@ -3,7 +3,7 @@ import FloatingTimerDock from "./FloatingTimerDock";
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
 
-const HOLD_PRESETS = [30, 60, 90];
+const HOLD_PRESETS = [30, 60, 90, 120];
 
 export default function SessionTimer({ timer }: { timer: ReturnType<typeof useSessionTimer> }) {
   const { seconds, running, restCountdown, restDone, restActive, toggleRun, dismissRest, startRest, longPress } = timer;
