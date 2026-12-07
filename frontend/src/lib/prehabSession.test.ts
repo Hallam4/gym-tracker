@@ -5,6 +5,7 @@ import {
   sectionProgress, overallProgress, buildLogEntry,
   clampLevel, activeExercise, DayState,
   weekStartMonday, shoulderRehabThisWeek, LogEntry, sessionTotal,
+  sanitizeWeightDraft, commitWeight, stepWeight, lastLoads, effectiveWeight, formatLastTime,
 } from "./prehabSession";
 
 const srExercise = PREHAB_SECTIONS[0].exercises[0]; // sr-prone-ha from shoulderrehab, sets: 3
@@ -187,5 +188,80 @@ describe("shoulder-rehab weekly count", () => {
       mk("2026-08-09", 7), // prev-week Sun, excluded
     ];
     expect(shoulderRehabThisWeek(log, "2026-08-13")).toBe(2);
+  });
+});
+
+describe("weight input rules", () => {
+  it("reads a comma as a decimal point", () => expect(sanitizeWeightDraft("6,1")).toBe("6.1"));
+  it("ignores characters that aren't part of a number", () => expect(sanitizeWeightDraft("6.1kg")).toBe("6.1"));
+  it("keeps only the first decimal point", () => expect(sanitizeWeightDraft("6.1.2")).toBe("6.12"));
+  it("keeps a half-typed value while typing", () => expect(sanitizeWeightDraft("6.")).toBe("6."));
+
+  it("commits a normalised number", () => {
+    expect(commitWeight("6.", "3.6")).toBe("6");
+    expect(commitWeight("06.10", "")).toBe("6.1");
+    expect(commitWeight("0", "3.6")).toBe("0");
+  });
+  it("reverts an empty or bare-point draft to the previous value", () => {
+    expect(commitWeight("", "6.1")).toBe("6.1");
+    expect(commitWeight(".", "6.1")).toBe("6.1");
+  });
+
+  it("steps without float drift and never below 0", () => {
+    expect(stepWeight("3.6", 2.5)).toBe("6.1");
+    expect(stepWeight("6.1", -2.5)).toBe("3.6");
+    expect(stepWeight("0.1", 0.2)).toBe("0.3");
+    expect(stepWeight("1", -2.5)).toBe("0");
+    expect(stepWeight("", 2.5)).toBe("2.5");
+  });
+});
+
+describe("last loads (prefill)", () => {
+  const row = (date: string, weights: Record<string, string> | null): LogEntry => ({
+    date, done: 0, total: 14,
+    sections: { shoulders: { done: 0, total: 2 }, lowerback: { done: 0, total: 4 }, proprioception: { done: 0, total: 1 } } as LogEntry["sections"],
+    detail: weights === null ? undefined : { weights },
+  });
+  const log = [
+    row("2026-12-07", { "sr-scaption": "9" }),            // today, already saved
+    row("2026-12-06", { "sr-scaption": "6.1" }),
+    row("2026-12-01", { "sr-scaption": "3.6", "sr-prone-t": "1.25" }),
+    row("2026-07-27", null),                                // pre-detail row
+  ];
+
+  it("takes the newest load before today, per exercise", () => {
+    expect(lastLoads(log, "2026-12-07")).toEqual({
+      "sr-scaption": { weight: "6.1", date: "2026-12-06" },
+      "sr-prone-t": { weight: "1.25", date: "2026-12-01" },
+    });
+  });
+  it("doesn't depend on the order of the log", () => {
+    expect(lastLoads([...log].reverse(), "2026-12-07")).toEqual(lastLoads(log, "2026-12-07"));
+  });
+
+  it("prefers today's value, then last time, then empty", () => {
+    const last = { weight: "6.1", date: "2026-12-06" };
+    expect(effectiveWeight({ setsDone: 0, weight: "8.6" }, last)).toBe("8.6");
+    expect(effectiveWeight({ setsDone: 1, weight: "" }, last)).toBe("6.1");
+    expect(effectiveWeight(undefined, last)).toBe("6.1");
+    expect(effectiveWeight(undefined, undefined)).toBe("");
+  });
+
+  it("formats the last-time line", () => {
+    expect(formatLastTime({ weight: "6.1", date: "2026-12-06" }, "kg")).toBe("last time 6.1 kg · 6 Dec");
+    expect(formatLastTime({ weight: "3", date: "2026-12-06" }, "steps")).toBe("last time 3 steps · 6 Dec");
+  });
+});
+
+describe("buildLogEntry — prefilled loads", () => {
+  const last = { "sr-scaption": { weight: "6.1", date: "2026-12-06" }, "sr-prone-t": { weight: "3.6", date: "2026-12-06" } };
+  it("logs the prefill for a done exercise whose weight wasn't touched", () => {
+    expect(buildLogEntry(day({ "sr-scaption": { setsDone: 2 } }), {}, last).detail!.weights).toEqual({ "sr-scaption": "6.1" });
+  });
+  it("typed beats prefill", () => {
+    expect(buildLogEntry(day({ "sr-scaption": { setsDone: 3, weight: "8.6" } }), {}, last).detail!.weights).toEqual({ "sr-scaption": "8.6" });
+  });
+  it("logs nothing for an exercise with no sets done, typed or prefilled", () => {
+    expect(buildLogEntry(day({ "sr-prone-l": { setsDone: 0, weight: "3.6" } }), {}, last).detail!.weights).toEqual({});
   });
 });

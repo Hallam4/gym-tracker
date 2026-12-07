@@ -82,14 +82,76 @@ export function overallProgress(state: DayState, levels: Record<string, number> 
   );
 }
 
-export function buildLogEntry(state: DayState, levels: Record<string, number> = {}): LogEntry {
+// ── Weight entry ────────────────────────────────────────────────────────────
+// The load shown on a card is what's in the user's hand: typed, stepped, or
+// carried over from the last session before today.
+
+export interface LastLoad {
+  weight: string;
+  date: string; // YYYY-MM-DD of the session it came from
+}
+
+/** While typing: comma → point; keep digits and the first point only ("6." survives). */
+export function sanitizeWeightDraft(raw: string): string {
+  let seenPoint = false;
+  let out = "";
+  for (const ch of raw.replace(/,/g, ".")) {
+    if (ch >= "0" && ch <= "9") out += ch;
+    else if (ch === "." && !seenPoint) { out += ch; seenPoint = true; }
+  }
+  return out;
+}
+
+/** On blur: an empty or bare-point draft reverts to `previous`; otherwise a normalised number. */
+export function commitWeight(draft: string, previous: string): string {
+  const n = parseFloat(draft);
+  return Number.isFinite(n) ? String(n) : previous;
+}
+
+/** ± button: rounded to 2 dp (no float drift), never below 0. */
+export function stepWeight(current: string, delta: number): string {
+  const next = Math.round(((parseFloat(current) || 0) + delta) * 100) / 100;
+  return String(Math.max(0, next));
+}
+
+/** Newest non-empty logged load per exercise from sessions dated strictly before `before`. */
+export function lastLoads(log: LogEntry[], before: string): Record<string, LastLoad> {
+  const out: Record<string, LastLoad> = {};
+  const older = log.filter((e) => e.date < before).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  for (const entry of older) {
+    for (const [exId, weight] of Object.entries(entry.detail?.weights ?? {})) {
+      if (weight !== "" && !(exId in out)) out[exId] = { weight, date: entry.date };
+    }
+  }
+  return out;
+}
+
+/** Today's value if set, else last session's, else "". */
+export function effectiveWeight(entry: ExerciseEntry | undefined, last: LastLoad | undefined): string {
+  if (entry?.weight != null && entry.weight !== "") return entry.weight;
+  return last?.weight ?? "";
+}
+
+export function formatLastTime(last: LastLoad, unit: "kg" | "steps"): string {
+  const d = new Date(last.date + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return `last time ${last.weight} ${unit} · ${d}`;
+}
+
+export function buildLogEntry(
+  state: DayState,
+  levels: Record<string, number> = {},
+  last: Record<string, LastLoad> = {},
+): LogEntry {
   const sections = Object.fromEntries(
     PREHAB_SECTIONS.filter((s) => s.daily !== false).map((s) => [s.id, sectionProgress(s.id, state, levels)])
   ) as Record<SectionId, SectionProgress>;
   const overall = overallProgress(state, levels);
+  // Only exercises actually done today log a load (typed, or carried over untouched).
   const weights: Record<string, string> = {};
   for (const [exId, entry] of Object.entries(state.entries)) {
-    if (entry.weight != null && entry.weight !== "") weights[exId] = entry.weight;
+    if (entry.setsDone < 1) continue;
+    const w = effectiveWeight(entry, last[exId]);
+    if (w !== "") weights[exId] = w;
   }
   const detail: PrehabDetail = { shoulderrehab: sectionProgress("shoulderrehab", state, levels), weights };
   return { date: state.date, done: overall.done, total: overall.total, sections, notes: state.notes ?? "", detail };
