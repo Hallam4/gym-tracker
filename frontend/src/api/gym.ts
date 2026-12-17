@@ -106,6 +106,18 @@ async function postJSON<T>(url: string, body?: unknown): Promise<T> {
   return res.json();
 }
 
+async function putJSON<T>(url: string, body: unknown): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (API_KEY) headers["X-API-Key"] = API_KEY;
+  const res = await fetch(`${BASE}${url}`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  return res.json();
+}
+
 export interface CompletedExercise {
   name: string;
   weight: string;
@@ -209,6 +221,41 @@ export interface PrehabCompleteRequest {
   detail?: PrehabDetail;
 }
 
+export interface PrehabSetIn {
+  side: "R" | "L" | "";
+  set: number;
+  reps: number | null;
+  seconds: number | null;
+  weight: string;
+  unit: "kg" | "band steps" | "";
+}
+
+export interface PrehabExerciseLogReq {
+  date: string;
+  exercise_id: string;
+  exercise: string;
+  effort: "easy" | "right" | "hard" | "";
+  sets: PrehabSetIn[];
+}
+
+export interface PrehabSetRow {
+  date: string;
+  exercise_id: string;
+  exercise: string;
+  side: string;
+  set: number;
+  reps: number | null;
+  seconds: number | null;
+  weight: string;
+  unit: string;
+  effort: string;
+  saved_at: string;
+}
+
+export interface PrehabSetsResponse {
+  sets: PrehabSetRow[];
+}
+
 export const api = {
   // New Structure-based endpoints
   getStructure: (type: string) =>
@@ -231,6 +278,15 @@ export const api = {
   getStreaks: () => fetchJSON<StreakResponse>("/api/streaks"),
   getPrehabHistory: (limit = 30) =>
     fetchJSON<PrehabHistoryResponse>(`/api/prehab/history?limit=${limit}`),
+  putPrehabSets: (body: PrehabExerciseLogReq) =>
+    putJSON<{ status: string }>("/api/prehab/sets", body),
+  getPrehabSets: (from?: string, to?: string) => {
+    const params = new URLSearchParams();
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
+    const qs = params.toString();
+    return fetchJSON<PrehabSetsResponse>(`/api/prehab/sets${qs ? `?${qs}` : ""}`);
+  },
   completePrehab: (data: PrehabCompleteRequest) =>
     postJSON<{ status: string }>("/api/prehab/complete", data),
   getWeekVolume: (date?: string) =>
