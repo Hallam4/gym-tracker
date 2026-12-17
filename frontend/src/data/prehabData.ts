@@ -1,5 +1,6 @@
 export type SectionId = "shoulderrehab" | "shoulders" | "lowerback" | "proprioception" | "assessment";
 export type ExerciseKind = "loaded" | "hold" | "reps";
+export type Measure = "reps" | "seconds" | "none"; // "none" = a tick only, no amount
 
 export interface PrehabLevel {
   level: number;         // 1-based, for display ("Level 2 of 5")
@@ -9,6 +10,9 @@ export interface PrehabLevel {
   prescription: string;
   tags: string[];
   weightStep?: number;   // loaded levels only
+  perSide?: boolean;     // each set is done on both sides
+  measure?: Measure;     // default from kind (see measureOf)
+  target?: number;       // reps or seconds per set; absent = build-to level
   action: string;
   purpose: string;
   goal: string;
@@ -25,6 +29,9 @@ export interface PrehabExercise {
   weightStep?: number;   // loaded only: ± increment (default 2.5)
   unit?: "kg" | "steps"; // loaded only: what the number counts (default kg; "steps" = steps from a band's anchor)
   loadLabel?: string;    // loaded kg only: label under the load box (default "kg in hand")
+  perSide?: boolean;     // each set is done on both sides
+  measure?: Measure;     // default from kind (see measureOf)
+  target?: number;       // reps or seconds per set
   levels?: PrehabLevel[];   // when present → progression exercise (active level overrides top-level kind/sets/etc.)
 }
 
@@ -32,32 +39,38 @@ export interface PrehabSectionDef {
   id: SectionId;
   label: string;
   icon: string;
+  group: "main" | "other";   // "main" = the clinician's block, logged set by set
   daily?: boolean;   // default true; false = shown but excluded from daily progress totals (one-off tools)
   exercises: PrehabExercise[];
 }
 
+/** What a set records: explicit measure, else hold = seconds, else reps. */
+export function measureOf(ex: { kind: ExerciseKind; measure?: Measure }): Measure {
+  return ex.measure ?? (ex.kind === "hold" ? "seconds" : "reps");
+}
+
 const BACK_EXT_LEVELS: PrehabLevel[] = [
-  { level: 1, name: "Two-Leg Isometric Hold", kind: "hold", sets: 1, prescription: "build to 2-min hold",
+  { level: 1, measure: "seconds", name: "Two-Leg Isometric Hold", kind: "hold", sets: 1, prescription: "build to 2-min hold",
     tags: ["reverse plank", "no spasms"],
     action: "Hold a straight-body reverse-plank position on the machine.",
     purpose: "Teaches the nervous system to fire the muscles safely without triggering spasms.",
     goal: "Build to a continuous 2-minute hold." },
-  { level: 2, name: "Single-Leg Isometric Hold", kind: "hold", sets: 2, prescription: "build to 1 min/leg",
+  { level: 2, perSide: true, measure: "seconds", name: "Single-Leg Isometric Hold", kind: "hold", sets: 2, prescription: "build to 1 min/leg",
     tags: ["one leg off pad", "resist twist"],
     action: "Remove one leg from the pad, forcing the body to resist twisting.",
     purpose: "Activates the deep paraspinals and multifidus to handle diagonal forces.",
     goal: "Build to a 1-minute hold per leg." },
-  { level: 3, name: "Full-Range Reps", kind: "reps", sets: 3, prescription: "build to 30 reps",
+  { level: 3, measure: "reps", name: "Full-Range Reps", kind: "reps", sets: 3, prescription: "build to 30 reps",
     tags: ["flat-back hinge → segmented", "controlled"],
     action: "Start with a flat-back hinge, then gradually move into segmented spinal flexing and extending.",
     purpose: "Rounding at the bottom decompresses the vertebrae; coming up re-compresses them under strength.",
     goal: "Build to 30 controlled reps." },
-  { level: 4, name: "Single-Leg Reps", kind: "reps", sets: 2, prescription: "build to 20 slow reps/leg",
+  { level: 4, perSide: true, measure: "reps", name: "Single-Leg Reps", kind: "reps", sets: 2, prescription: "build to 20 slow reps/leg",
     tags: ["one leg", "slow"],
     action: "Perform full-range extensions using only one leg at a time.",
     purpose: "Evens out left-to-right muscular imbalance in the lower back and glutes.",
     goal: "Build to 20 slow reps per leg." },
-  { level: 5, name: "Loaded Extensions", kind: "loaded", sets: 3, prescription: "progressive load", weightStep: 2.5,
+  { level: 5, measure: "reps", name: "Loaded Extensions", kind: "loaded", sets: 3, prescription: "progressive load", weightStep: 2.5,
     tags: ["plate / barbell", "perfect form"],
     action: "Add progressive resistance by holding a weight plate or barbell.",
     purpose: "Maximises tissue resilience and bulletproofs the spine against heavy lifting or impact.",
@@ -106,17 +119,17 @@ const PULL_LEVELS: PrehabLevel[] = [
 // One-off shoulder rotation self-assessment (GIRD / total-arc check). Lives in a
 // non-daily "Assessment" section so it never counts toward the daily progress %.
 const SHOULDER_ROTATION_ASSESSMENT_LEVELS: PrehabLevel[] = [
-  { level: 1, name: "Measure IR (both sides)", kind: "hold", sets: 1, prescription: "L vs R",
+  { level: 1, measure: "none", name: "Measure IR (both sides)", kind: "hold", sets: 1, prescription: "L vs R",
     tags: ["supine 90° abduction", "elbow 90°", "stop when shoulder lifts", "baseline 22 Jul L/R 35/30"],
     action: "Lie on your back, arm out to 90°, elbow bent 90° (forearm to the ceiling = 0°), a rolled towel under the upper arm. Rotate the hand forward/down toward your feet. Stop the moment the front of the shoulder lifts off — that's the joint's true end. Read the forearm angle with a phone level app (zero it at vertical). Do the good (left) side first, then the right.",
     purpose: "Internal rotation is the safe direction and the primary GIRD signal — a big right-vs-left IR gap points to posterior-capsule tightness.",
     goal: "Record left and right IR. A gap under ~15° = no meaningful GIRD." },
-  { level: 2, name: "Measure ER / total arc", kind: "hold", sets: 1, prescription: "L vs R · stop at apprehension",
+  { level: 2, measure: "none", name: "Measure ER / total arc", kind: "hold", sets: 1, prescription: "L vs R · stop at apprehension",
     tags: ["apprehension direction", "go slow", "don't force", "baseline 22 Jul L/R 67/44"],
     action: "From vertical, rotate the hand back/down toward the floor above your head — the apprehension direction. Go slowly and STOP at the first apprehension, pinch or pain; note that angle and that it was an apprehension stop. Skip entirely if it feels risky. Total arc = IR + ER for each side.",
     purpose: "Separates a soft-tissue IR deficit from a bony one, and shows how much the right guards the unstable position.",
     goal: "Record left and right ER (or the apprehension angle) and compare total arcs." },
-  { level: 3, name: "Read the result", kind: "hold", sets: 1, prescription: "decide the action",
+  { level: 3, measure: "none", name: "Read the result", kind: "hold", sets: 1, prescription: "decide the action",
     tags: ["IR gap <15° = no GIRD", "reduced arc = soft-tissue", "ER loss = guarding, not a stretch target"],
     action: "IR gap under ~15° → no GIRD, no IR stretch. IR gap ≥15° with a reduced total arc → soft-tissue tightness → trial modified sleeper / cross-body. IR gap ≥15° but total arc preserved (big ER gain) → bony/adaptive → leave it. Reduced ER + reduced total arc with symmetric IR (the 22 Jul pattern) = apprehension guarding of the unstable shoulder — a finding, NOT a stretch target; never stretch into ER here.",
     purpose: "Turns the numbers into a yes/no on whether stretching earns a place in prehab.",
@@ -126,23 +139,25 @@ const SHOULDER_ROTATION_ASSESSMENT_LEVELS: PrehabLevel[] = [
 export const PREHAB_SECTIONS: PrehabSectionDef[] = [
   {
     id: "shoulderrehab",
+    group: "main",
     label: "Shoulder Rehab",
     icon: "🩺",
     daily: false, // Adham's clinician block: 2–3×/wk. daily:false keeps it out of the 3 sheet section-columns, but it DOES count toward the overall total/% (see countsTowardTotal, user decision 17 Aug 2026)
     // Dumbbells loaded with 1.25 kg plates, one each end → the real step is 2.5 kg (user, 7 Dec 2026).
     // Banded IR is a band: its number is steps from the anchor, not kg.
     exercises: [
-      { id: "sr-prone-ha", name: "Prone Horizontal Abduction", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["prone", "arms out → arch overhead", "blades back+down"], note: "Adham · PhysiApp hjixuzwx · 2–3×/wk · add weight to progress", weightStep: 2.5 },
-      { id: "sr-prone-l", name: "Prone L Raise (weighted ball)", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["lower trap", "elbows to 90°", "palms face in"], weightStep: 2.5 },
-      { id: "sr-prone-t", name: "Prone T Raise (weighted ball)", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["mid trap", "palms forward", "squeeze blades"], weightStep: 2.5 },
-      { id: "sr-supine-rotation", name: "Supine IR/ER @90°", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["arm at 90°", "blades on floor", "control the weight"], weightStep: 2.5 },
-      { id: "sr-side-lying-er", name: "Side-Lying ER", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["good side down", "elbow tucked", "blades back+down"], weightStep: 2.5 },
-      { id: "sr-scaption", name: "Scaption", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["scapular plane", "no shrug", "control down"], weightStep: 2.5 },
-      { id: "sr-banded-ir-90", name: "Banded IR @90°", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["band tied behind you", "elbow at 90°", "blades back+down"], weightStep: 1, unit: "steps" },
+      { id: "sr-prone-ha", measure: "reps", target: 10, name: "Prone Horizontal Abduction", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["prone", "arms out → arch overhead", "blades back+down"], note: "Adham · PhysiApp hjixuzwx · 2–3×/wk · add weight to progress", weightStep: 2.5 },
+      { id: "sr-prone-l", measure: "reps", target: 10, name: "Prone L Raise (weighted ball)", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["lower trap", "elbows to 90°", "palms face in"], weightStep: 2.5 },
+      { id: "sr-prone-t", measure: "reps", target: 10, name: "Prone T Raise (weighted ball)", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["mid trap", "palms forward", "squeeze blades"], weightStep: 2.5 },
+      { id: "sr-supine-rotation", perSide: true, measure: "reps", target: 10, name: "Supine IR/ER @90°", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["arm at 90°", "blades on floor", "control the weight"], weightStep: 2.5 },
+      { id: "sr-side-lying-er", perSide: true, measure: "reps", target: 10, name: "Side-Lying ER", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["good side down", "elbow tucked", "blades back+down"], weightStep: 2.5 },
+      { id: "sr-scaption", perSide: true, measure: "reps", target: 10, name: "Scaption", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["scapular plane", "no shrug", "control down"], weightStep: 2.5 },
+      { id: "sr-banded-ir-90", perSide: true, measure: "reps", target: 10, name: "Banded IR @90°", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["band tied behind you", "elbow at 90°", "blades back+down"], weightStep: 1, unit: "steps" },
     ],
   },
   {
     id: "shoulders",
+    group: "other",
     label: "Shoulders",
     icon: "🦾",
     exercises: [
@@ -170,6 +185,7 @@ export const PREHAB_SECTIONS: PrehabSectionDef[] = [
   },
   {
     id: "lowerback",
+    group: "other",
     label: "Lower Back",
     icon: "🔻",
     exercises: [
@@ -185,6 +201,7 @@ export const PREHAB_SECTIONS: PrehabSectionDef[] = [
       },
       {
         id: "outer-hip-drop-set",
+        perSide: true, measure: "seconds", target: 90,
         name: "Outer Hip Drop Set",
         kind: "loaded",
         sets: 2,
@@ -196,6 +213,7 @@ export const PREHAB_SECTIONS: PrehabSectionDef[] = [
       },
       {
         id: "split-squat-hold",
+        perSide: true, measure: "seconds", target: 60,
         name: "Split-Squat Hold",
         kind: "hold",
         sets: 2,
@@ -205,6 +223,7 @@ export const PREHAB_SECTIONS: PrehabSectionDef[] = [
       },
       {
         id: "deep-squat-hold",
+        measure: "seconds", target: 60,
         name: "Deep-Squat Hold",
         kind: "hold",
         sets: 2,
@@ -216,14 +235,16 @@ export const PREHAB_SECTIONS: PrehabSectionDef[] = [
   },
   {
     id: "proprioception",
+    group: "other",
     label: "Proprioception",
     icon: "🧍",
     exercises: [
-      { id: "single-leg-stand", name: "Single-Leg Stand (current level)", kind: "hold", sets: 1, prescription: "30–60s each", tags: ["eyes open → closed → cushion → +head turns"] },
+      { id: "single-leg-stand", perSide: true, measure: "seconds", target: 30, name: "Single-Leg Stand (current level)", kind: "hold", sets: 1, prescription: "30–60s each", tags: ["eyes open → closed → cushion → +head turns"] },
     ],
   },
   {
     id: "assessment",
+    group: "other",
     label: "Assessment",
     icon: "📏",
     daily: false,   // one-off tool — shown but excluded from the daily progress count

@@ -52,7 +52,7 @@ export function clampLevel(level: number, count: number): number {
 export function activeExercise(ex: PrehabExercise, level: number): PrehabExercise {
   if (!ex.levels || ex.levels.length === 0) return ex;
   const lvl = ex.levels[clampLevel(level, ex.levels.length) - 1];
-  return { ...ex, name: lvl.name, kind: lvl.kind, sets: lvl.sets, prescription: lvl.prescription, tags: lvl.tags, weightStep: lvl.weightStep };
+  return { ...ex, name: lvl.name, kind: lvl.kind, sets: lvl.sets, prescription: lvl.prescription, tags: lvl.tags, weightStep: lvl.weightStep, perSide: lvl.perSide, measure: lvl.measure, target: lvl.target };
 }
 
 export function sectionProgress(sectionId: SectionId, state: DayState, levels: Record<string, number> = {}): SectionProgress {
