@@ -26,6 +26,7 @@ export default function PrehabTab() {
   const onNewDay = useCallback(() => setToast("New day started"), []);
   const log = usePrehabLog(levels, onNewDay);
   const timer = useSessionTimer(TIMER_KEY);
+  const [mainOpen, setMainOpen] = useState(true);
   const [otherOpen, setOtherOpen] = useState(false);
   const [open, setOpen] = useState<Partial<Record<SectionId, boolean>>>({});
   const [showAdham, setShowAdham] = useState(false);
@@ -71,8 +72,13 @@ export default function PrehabTab() {
       {/* Room for the floating clock, so it doesn't cover the rows below before you scroll */}
       <div aria-hidden="true" style={{ height: "calc(6.5rem + env(safe-area-inset-top))" }} />
 
-      {/* Subscap Rehab today, this week */}
-      <div className="flex items-center gap-2">
+      {/* Subscap Rehab today (tap to fold away or open), this week */}
+      <button
+        onClick={() => setMainOpen((o) => !o)}
+        aria-expanded={mainOpen}
+        aria-controls="subscap-rehab-cards"
+        className="w-full flex items-center gap-2 py-2 touch-target text-left"
+      >
         <span className="flex items-center gap-2 shrink-0 text-[15px] font-bold text-gray-200">
           <span aria-hidden="true">🩺</span>
           Subscap Rehab
@@ -90,8 +96,9 @@ export default function PrehabTab() {
         <span className={`text-xs tabular-nums ${pct >= 100 ? "text-green-400" : "text-gray-300"}`}>
           {main.done}/{main.total}
         </span>
-      </div>
-      <div className="flex items-center gap-2 mt-2 mb-4 text-xs">
+        <span className={`text-gray-500 text-sm transition-transform duration-200 ${mainOpen ? "rotate-90" : ""}`} aria-hidden="true">&#9656;</span>
+      </button>
+      <div className="flex items-center gap-2 mt-1 mb-4 text-xs">
         <span className="px-2 py-1 rounded-lg bg-gray-800/60 text-gray-300">
           this week <span className="tabular-nums">{week}/3</span>
         </span>
@@ -101,9 +108,13 @@ export default function PrehabTab() {
       {log.loadFailed && <p className="-mt-2 mb-3 text-xs text-amber-300">Couldn't load your history. Check your connection.</p>}
 
       {/* Adham's block */}
-      {MAIN.flatMap((s) => s.exercises).map((def) => (
-        <PrehabLogCard key={def.id} def={def} log={log} levels={levels} onLevelChange={setLevel} onRest={onRest} />
-      ))}
+      {mainOpen && (
+        <div id="subscap-rehab-cards">
+          {MAIN.flatMap((s) => s.exercises).map((def) => (
+            <PrehabLogCard key={def.id} def={def} log={log} levels={levels} onLevelChange={setLevel} onRest={onRest} />
+          ))}
+        </div>
+      )}
 
       {/* Other prehab, folded away */}
       <div className="mt-4 mb-3">
