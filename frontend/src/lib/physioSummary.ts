@@ -148,13 +148,16 @@ export function buildPhysioSummary(setRows: PrehabSetRow[], legacy: LogEntry[], 
     return dates.map((d) => lineFor(d, mine.filter((r) => r.date === d)));
   };
 
-  // Adham's block, in prescribed order
+  // Adham's block, in prescribed order. An exercise's daily-row weight shows as an old-style line on any
+  // date it has no set rows: a date from before the set log, or one where the older app saved it and
+  // the set log has other exercises (the changeover day).
   const rehab = REHAB_DEFS.map((def) => {
     const unit = def.unit === "steps" ? "band steps" : "kg";
+    const setDates = new Set(rows.filter((r) => r.exercise_id === def.id).map((r) => r.date));
     const legacyLines: SummaryLine[] = [];
-    for (const l of legacyOnly) {
+    for (const l of legs) {
       const w = l.detail?.weights?.[def.id];
-      if (w) legacyLines.push({ date: l.date, legacy: true, sides: [{ side: "", weightText: weightText([w], unit), amounts: [] }], effort: "" });
+      if (w && !setDates.has(l.date)) legacyLines.push({ date: l.date, legacy: true, sides: [{ side: "", weightText: weightText([w], unit), amounts: [] }], effort: "" });
     }
     return { id: def.id, name: def.name, lines: [...loggedLines(def.id), ...legacyLines].sort(byDateDesc) };
   });

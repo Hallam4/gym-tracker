@@ -1,11 +1,17 @@
 import { useSessionTimer } from "../hooks/useSessionTimer";
+import type { status as queueStatus } from "../lib/syncQueue";
 import FloatingTimerDock from "./FloatingTimerDock";
+import SaveStatus from "./SaveStatus";
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
 
 const HOLD_PRESETS = [30, 60, 90, 120];
 
-export default function SessionTimer({ timer }: { timer: ReturnType<typeof useSessionTimer> }) {
+/**
+ * The Prehab clock. `status` = the Prehab save pill, shown in the dock under the clock so it stays in
+ * view wherever he is logging (Today renders its own dock contents, without one).
+ */
+export default function SessionTimer({ timer, status }: { timer: ReturnType<typeof useSessionTimer>; status: ReturnType<typeof queueStatus> }) {
   const { seconds, running, restCountdown, restDone, restActive, toggleRun, dismissRest, startRest, longPress } = timer;
 
   return (
@@ -27,35 +33,41 @@ export default function SessionTimer({ timer }: { timer: ReturnType<typeof useSe
         </div>
       )}
 
-      {/* Stopwatch (up-count) / rest+hold countdown */}
-      <button
-        onClick={toggleRun}
-        {...longPress}
-        aria-label={restActive
-          ? (restDone ? "Countdown complete. Long-press to dismiss." : `Countdown: ${restCountdown} seconds. Tap to ${running ? "pause" : "resume"} stopwatch.`)
-          : (running ? "Pause stopwatch. Long-press to reset." : "Start stopwatch. Long-press to reset.")}
-        className={`pointer-events-auto rounded-2xl px-5 py-2 shadow-lg ring-1 ring-gray-800/60 touch-target active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${restDone ? "bg-green-600/20 rest-done-flash" : "bg-gray-900/90 backdrop-blur-sm hover:bg-gray-800/90"}`}
-        role="timer"
-      >
-        {restActive ? (
-          <div className="text-center">
-            {restDone ? (
-              <div className="text-2xl font-bold text-green-400">GO</div>
-            ) : (
-              <div className="text-2xl font-mono font-bold text-white tabular-nums">{fmt(restCountdown ?? 0)}</div>
-            )}
-            <div className={`text-xs font-mono mt-0.5 ${running ? "text-gray-300" : "text-gray-500"}`}>
-              {!running && seconds > 0 && <span className="mr-1">❚❚</span>}
-              {fmt(seconds)}
+      {/* Stopwatch (up-count) / rest+hold countdown, the save pill under it */}
+      <div className="flex flex-col items-center gap-1">
+        <button
+          onClick={toggleRun}
+          {...longPress}
+          aria-label={restActive
+            ? (restDone ? "Countdown complete. Long-press to dismiss." : `Countdown: ${restCountdown} seconds. Tap to ${running ? "pause" : "resume"} stopwatch.`)
+            : (running ? "Pause stopwatch. Long-press to reset." : "Start stopwatch. Long-press to reset.")}
+          className={`pointer-events-auto rounded-2xl px-5 py-2 shadow-lg ring-1 ring-gray-800/60 touch-target active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${restDone ? "bg-green-600/20 rest-done-flash" : "bg-gray-900/90 backdrop-blur-sm hover:bg-gray-800/90"}`}
+          role="timer"
+        >
+          {restActive ? (
+            <div className="text-center">
+              {restDone ? (
+                <div className="text-2xl font-bold text-green-400">GO</div>
+              ) : (
+                <div className="text-2xl font-mono font-bold text-white tabular-nums">{fmt(restCountdown ?? 0)}</div>
+              )}
+              <div className={`text-xs font-mono mt-0.5 ${running ? "text-gray-300" : "text-gray-500"}`}>
+                {!running && seconds > 0 && <span className="mr-1">❚❚</span>}
+                {fmt(seconds)}
+              </div>
             </div>
-          </div>
-        ) : (
-          <span className={`text-xl font-mono tabular-nums ${running ? "text-white" : "text-gray-400"}`}>
-            {!running && seconds > 0 && <span className="text-gray-500 mr-1 text-base">❚❚</span>}
-            {fmt(seconds)}
-          </span>
-        )}
-      </button>
+          ) : (
+            <span className={`text-xl font-mono tabular-nums ${running ? "text-white" : "text-gray-400"}`}>
+              {!running && seconds > 0 && <span className="text-gray-500 mr-1 text-base">❚❚</span>}
+              {fmt(seconds)}
+            </span>
+          )}
+        </button>
+        {/* Solid backing: the pill's tint is see-through and the dock floats over the cards */}
+        <div className="flex rounded-lg bg-gray-950/95 shadow-lg">
+          <SaveStatus status={status} />
+        </div>
+      </div>
     </FloatingTimerDock>
   );
 }

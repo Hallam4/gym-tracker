@@ -1,12 +1,12 @@
 import { useCallback, useState } from "react";
 import { PREHAB_SECTIONS, SectionId } from "../data/prehabData";
-import { hasTickedSet, usePrehabLog } from "../hooks/usePrehabLog";
+import { usePrehabLog } from "../hooks/usePrehabLog";
 import { useSessionTimer } from "../hooks/useSessionTimer";
 import { usePrehabLevels } from "../hooks/usePrehabLevels";
 import { mainProgress, sectionDone } from "../lib/prehabLog";
+import { dayActive } from "../lib/prehabDay";
 import { isRehabSessionDay, sessionsThisWeek } from "../lib/physioSummary";
 import SessionTimer from "./SessionTimer";
-import SaveStatus from "./SaveStatus";
 import PrehabLogCard from "./PrehabLogCard";
 import PrehabSection from "./PrehabSection";
 import PhysioView from "./PhysioView";
@@ -22,11 +22,12 @@ const fmtDate = (iso: string) =>
 
 export default function PrehabTab() {
   const { levels, setLevel } = usePrehabLevels();
-  const log = usePrehabLog(levels);
+  const [toast, setToast] = useState<string | null>(null);
+  const onNewDay = useCallback(() => setToast("New day started"), []);
+  const log = usePrehabLog(levels, onNewDay);
   const timer = useSessionTimer(TIMER_KEY);
   const [otherOpen, setOtherOpen] = useState(false);
   const [open, setOpen] = useState<Partial<Record<SectionId, boolean>>>({});
-  const [toast, setToast] = useState<string | null>(null);
   const [showAdham, setShowAdham] = useState(false);
   const dismissToast = useCallback(() => setToast(null), []);
 
@@ -40,8 +41,8 @@ export default function PrehabTab() {
   const countedToday = isRehabSessionDay(today, log.setRows, log.legacy.find((l) => l.date === today));
   const week = sessionsThisWeek(today, log.setRows, log.legacy) + (rehabToday && !countedToday ? 1 : 0);
 
-  // Recent log: today from the phone (once there's something in it), earlier days from the sheet.
-  const todayActive = hasTickedSet(day) || day.notes.trim() !== "";
+  // Recent log: today from the phone (once he's done something in it), earlier days from the sheet.
+  const todayActive = dayActive(day);
   const recent = [
     ...(todayActive ? [{ date: today, rehab: main, notes: day.notes.trim() }] : []),
     ...log.legacy
@@ -51,11 +52,11 @@ export default function PrehabTab() {
 
   const onRest = () => timer.startRest();
 
+  // Saving runs only while this tab is open, so the toast doesn't promise it carries on elsewhere.
   const finish = () => {
-    const allSaved = log.status === "saved";
     log.flush();
     timer.resetStopwatch();
-    setToast(allSaved ? "Session finished, all saved" : "Session finished, still saving in the background");
+    setToast("Session finished. Keep Prehab open until it says saved.");
   };
 
   return (
@@ -65,9 +66,12 @@ export default function PrehabTab() {
         <span className="text-xs text-gray-500">{fmtDate(today)}</span>
       </div>
 
-      <SessionTimer timer={timer} />
+      {/* The clock floats at the top with the save pill under it */}
+      <SessionTimer timer={timer} status={log.status} />
+      {/* Room for the floating clock, so it doesn't cover the rows below before you scroll */}
+      <div aria-hidden="true" style={{ height: "calc(6.5rem + env(safe-area-inset-top))" }} />
 
-      {/* Subscap Rehab today, this week, save state */}
+      {/* Subscap Rehab today, this week */}
       <div className="flex items-center gap-2">
         <span className="flex items-center gap-2 shrink-0 text-[15px] font-bold text-gray-200">
           <span aria-hidden="true">🩺</span>
@@ -90,9 +94,6 @@ export default function PrehabTab() {
       <div className="flex items-center gap-2 mt-2 mb-4 text-xs">
         <span className="px-2 py-1 rounded-lg bg-gray-800/60 text-gray-300">
           this week <span className="tabular-nums">{week}/3</span>
-        </span>
-        <span className="ml-auto">
-          <SaveStatus status={log.status} />
         </span>
       </div>
 
@@ -162,7 +163,7 @@ export default function PrehabTab() {
       >
         Show Adham
       </button>
-      {showAdham && <PhysioView onClose={() => setShowAdham(false)} />}
+      {showAdham && <PhysioView status={log.status} onClose={() => setShowAdham(false)} />}
 
       {/* Recent log */}
       {recent.length > 0 && (
@@ -184,7 +185,7 @@ export default function PrehabTab() {
         </div>
       )}
 
-      {toast && <Toast message={toast} type="success" onDismiss={dismissToast} />}
+      {toast && <Toast key={toast} message={toast} type="info" onDismiss={dismissToast} />}
 
       {/* Spacer so the floating clock doesn't cover the last content */}
       <div aria-hidden="true" className="h-20" />

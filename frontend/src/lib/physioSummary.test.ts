@@ -35,11 +35,22 @@ describe("session rule", () => {
   });
 });
 
-describe("a date with set rows ignores its legacy row", () => {
-  it("uses set rows only", () => {
+describe("a date with set rows", () => {
+  it("takes its session from the set rows only", () => {
     const s = buildPhysioSummary([row({})], [rehabLeg("2026-12-14", 7, { "sr-prone-l": "5" })], "2026-12-01", "2026-12-17");
     expect(s.sessions).toEqual([{ date: "2026-12-14", completed: 0, legacy: false }]);
-    expect(s.rehab.find((b) => b.id === "sr-prone-l")!.lines).toEqual([]);
+  });
+  it("still shows the daily row's weight for an Adham exercise with no set rows that day (changeover day)", () => {
+    // 17 Dec: the older app saved prone-ha 1 kg and supine 3 kg; the new app then logged Scaption sets.
+    const rows = [1, 2, 3].map((set) => row({ date: "2026-12-17", exercise_id: "sr-scaption", side: "R", set }));
+    const s = buildPhysioSummary(rows, [rehabLeg("2026-12-17", 1, { "sr-prone-ha": "1", "sr-supine-rotation": "3", "sr-scaption": "2" })], "2026-12-01", "2026-12-17");
+    const lines = (id: string) => s.rehab.find((b) => b.id === id)!.lines;
+    expect(lines("sr-prone-ha")).toEqual([{ date: "2026-12-17", legacy: true, sides: [{ side: "", weightText: "1 kg", amounts: [] }], effort: "" }]);
+    expect(lines("sr-supine-rotation").map((l) => [l.legacy, l.sides[0].weightText])).toEqual([[true, "3 kg"]]);
+    // Scaption has set rows that day: only those, no old-style line
+    expect(lines("sr-scaption").map((l) => l.legacy)).toEqual([false]);
+    expect(lines("sr-prone-l")).toEqual([]);
+    expect(s.sessions).toEqual([{ date: "2026-12-17", completed: 1, legacy: false }]);
   });
   it("completed counts exercises with every prescribed set on the counted side", () => {
     const rows = [1, 2, 3].map((set) => row({ set })).concat(

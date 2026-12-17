@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, PrehabSetRow } from "../api/gym";
-import { PREHAB_SECTIONS, PrehabExercise } from "../data/prehabData";
+import { api, PREHAB_HISTORY_LIMIT, PrehabSetRow } from "../api/gym";
+import { PrehabExercise } from "../data/prehabData";
 import {
   Effort, ExerciseDay, LogDay, RowView, SetEntry,
-  dayRowPayload, ensureDay, exercisePayload, lastSets, localDateStr, logId, rowsFor, tickSet,
+  ensureDay, exercisePayload, lastSets, localDateStr, logExercise, logId, rowsFor, tickSet,
 } from "../lib/prehabLog";
+import { SentMark, applyEdit, pendingDayRow, rollDay, seedFromSheet, withDayJob } from "../lib/prehabDay";
 import { LogEntry, activeExercise, clampLevel, lastLoads } from "../lib/prehabSession";
 import {
   Queue, deserialize, enqueue, markFailed, markSent, retryNow, serialize, status as queueStatus, takeNext,
@@ -18,6 +19,8 @@ const QUEUE_KEY = "gym-prehab-v3-queue";
 /** { date, sig } of the last daily-row job queued, so an unchanged row isn't re-sent. */
 const DAY_SENT_KEY = "gym-prehab-v3-day-sent";
 const DAY_DEBOUNCE_MS = 2000;
+/** While the page is visible, how often the day is checked (an open screen may get no focus or visibility event at midnight). */
+const DAY_CHECK_MS = 60_000;
 const HISTORY_DAYS = 120;
 const EMPTY_ROWS: PrehabSetRow[] = [];
 const EMPTY_LOG: LogEntry[] = [];
@@ -35,22 +38,6 @@ export function resolveExercise(def: PrehabExercise, levels: Record<string, numb
   return { ex: activeExercise(def, level ?? 1), id: logId(def.id, level), level };
 }
 
-export const hasTickedSet = (d: LogDay): boolean =>
-  Object.values(d.exercises).some((e) => Object.values(e.sets).some((s) => s.done));
-
-// Every log id (each ladder level is its own) to its active exercise and the name saved with its sets.
-const BY_LOG_ID = new Map<string, { ex: PrehabExercise; name: string }>();
-for (const def of PREHAB_SECTIONS.flatMap((s) => s.exercises)) {
-  if (!def.levels) {
-    BY_LOG_ID.set(def.id, { ex: def, name: def.name });
-    continue;
-  }
-  for (let n = 1; n <= def.levels.length; n++) {
-    const ex = activeExercise(def, n);
-    BY_LOG_ID.set(logId(def.id, n), { ex, name: `${def.name} · ${ex.name}` });
-  }
-}
-
 // ── Storage ────────────────────────────────────────────────────────────────
 
 function read(key: string): string | null {
@@ -63,12 +50,17 @@ function write(key: string, value: string): void {
 function readDay(): LogDay | null {
   try {
     const p = JSON.parse(read(DAY_KEY) ?? "null");
-    if (p && typeof p.date === "string" && p.exercises && typeof p.exercises === "object" && typeof p.notes === "string") return p as LogDay;
+    if (p && typeof p.date === "string" && p.exercises && typeof p.exercises === "object" && typeof p.notes === "string") {
+      // A malformed copy of the sheet's row is dropped, so its weights can't leak into the daily row.
+      const sr = p.sheetRow;
+      if (sr !== undefined && !(sr && typeof sr.notes === "string" && sr.weights && typeof sr.weights === "object")) delete p.sheetRow;
+      return p as LogDay;
+    }
   } catch { /* unreadable: start a fresh day */ }
   return null;
 }
 
-function readSent(): { date: string; sig: string } | null {
+function readSent(): SentMark | null {
   try {
     const p = JSON.parse(read(DAY_SENT_KEY) ?? "null");
     return p && typeof p.date === "string" && typeof p.sig === "string" ? p : null;
@@ -77,24 +69,12 @@ function readSent(): { date: string; sig: string } | null {
 
 // ── The daily row ──────────────────────────────────────────────────────────
 
-/** Worth a daily row: a ticked set, notes, or a row already queued for this date (so unticking resets it). */
-function wantsDayRow(d: LogDay): boolean {
+/** Queue the daily row for `d` if one is pending (lib/prehabDay decides), keeping the stored marker in step. */
+function queueDayRow(q: Queue, d: LogDay, levels: Record<string, number>): Queue {
   const sent = readSent();
-  return hasTickedSet(d) || d.notes.trim() !== "" || (sent !== null && sent.date === d.date);
-}
-
-/** The daily row's counts depend only on ticks (it carries no weights), so no history is passed. */
-const daySig = (d: LogDay, levels: Record<string, number>): string => JSON.stringify(dayRowPayload(d, levels, {}, {}));
-
-/** Queue the daily row for `d` if it changed since the last one queued and is worth a row. */
-function withDayJob(q: Queue, d: LogDay, levels: Record<string, number>): Queue {
-  const body = dayRowPayload(d, levels, {}, {});
-  const sig = JSON.stringify(body);
-  const sent = readSent();
-  if (sent !== null && sent.date === d.date && sent.sig === sig) return q;
-  if (!wantsDayRow(d)) return q;
-  write(DAY_SENT_KEY, JSON.stringify({ date: d.date, sig }));
-  return enqueue(q, { key: `day|${d.date}`, kind: "day", body });
+  const r = withDayJob(q, d, levels, sent);
+  if (r.sent !== sent) write(DAY_SENT_KEY, JSON.stringify(r.sent));
+  return r.q;
 }
 
 function loadInitial(levels: Record<string, number>): { day: LogDay; queue: Queue } {
@@ -102,7 +82,7 @@ function loadInitial(levels: Record<string, number>): { day: LogDay; queue: Queu
   let queue = deserialize(read(QUEUE_KEY));
   const stored = readDay();
   // A day left from before: its last daily-row change still goes to its own date.
-  if (stored && stored.date !== today) queue = withDayJob(queue, stored, levels);
+  if (stored && stored.date !== today) queue = queueDayRow(queue, stored, levels);
   const day = ensureDay(stored ?? { date: "", exercises: {}, notes: "" }, today);
   write(DAY_KEY, JSON.stringify(day));
   write(QUEUE_KEY, serialize(queue));
@@ -123,8 +103,12 @@ function entryWith(cur: ExerciseDay | undefined, key: string, patch: Partial<Set
 
 // ── The hook ───────────────────────────────────────────────────────────────
 
-/** `levels` = the current ladder levels (usePrehabLevels); the daily row's counts follow them. */
-export function usePrehabLog(levels: Record<string, number>) {
+/**
+ * `levels` = the current ladder levels (usePrehabLevels); the daily row's counts follow them.
+ * `onNewDay` runs when a new local date starts a fresh day while the tab is open (an edit made on
+ * the old day's screen is then dropped, not applied to the new day).
+ */
+export function usePrehabLog(levels: Record<string, number>, onNewDay?: () => void) {
   const [init] = useState(() => loadInitial(levels));
   const [day, setDay] = useState(init.day);
   const [queue, setQueue] = useState(init.queue);
@@ -138,9 +122,10 @@ export function usePrehabLog(levels: Record<string, number>) {
   const dayTimer = useRef<ReturnType<typeof setTimeout>>();
   const alive = useRef(false);
   const waiting = useRef(false);
+  const onNewDayRef = useRef(onNewDay);
 
   const setsQuery = useQuery({ queryKey: ["prehab-sets"], queryFn: () => api.getPrehabSets(daysAgo(HISTORY_DAYS)) });
-  const historyQuery = useQuery({ queryKey: ["prehab-history"], queryFn: () => api.getPrehabHistory(200) });
+  const historyQuery = useQuery({ queryKey: ["prehab-history"], queryFn: () => api.getPrehabHistory(PREHAB_HISTORY_LIMIT) });
   const setRows = setsQuery.data?.sets ?? EMPTY_ROWS;
   const legacy = (historyQuery.data?.sessions as LogEntry[] | undefined) ?? EMPTY_LOG;
   const setRowsRef = useRef(setRows);
@@ -149,6 +134,7 @@ export function usePrehabLog(levels: Record<string, number>) {
     levelsRef.current = levels;
     setRowsRef.current = setRows;
     legacyRef.current = legacy;
+    onNewDayRef.current = onNewDay;
   });
 
   const last = useMemo(() => lastSets(setRows, day.date), [setRows, day.date]);
@@ -171,18 +157,23 @@ export function usePrehabLog(levels: Record<string, number>) {
     if (dayTimer.current) clearTimeout(dayTimer.current);
     dayTimer.current = undefined;
     setDayPending(false);
-    saveQueue(withDayJob(queueRef.current, d, levelsRef.current));
+    saveQueue(queueDayRow(queueRef.current, d, levelsRef.current));
   }, [saveQueue]);
 
-  /** The day check: a new local date starts a fresh day; the old day's last daily row keeps its own date. */
-  const rollDay = useCallback((): LogDay => {
-    const cur = dayRef.current;
-    const next = ensureDay(cur, localDateStr());
-    if (next === cur) return cur;
-    flushDayRow(cur);
-    saveDay(next);
-    return next;
+  /** Show the fresh day; the old day's last daily row is queued first, under its own date. */
+  const startNewDay = useCallback((old: LogDay, fresh: LogDay) => {
+    flushDayRow(old);
+    saveDay(fresh);
+    onNewDayRef.current?.();
   }, [flushDayRow, saveDay]);
+
+  /** The day check. True if the date moved on and a fresh day started (the old day's row is queued, not sent: pump). */
+  const checkDay = useCallback((): boolean => {
+    const cur = dayRef.current;
+    const r = rollDay(cur, localDateStr());
+    if (r.rolled) startNewDay(cur, r.day);
+    return r.rolled;
+  }, [startNewDay]);
 
   /** Send the next job, one at a time; after a failure, try again at nextAttemptAt. */
   const pump = useCallback(() => {
@@ -201,7 +192,7 @@ export function usePrehabLog(levels: Record<string, number>) {
       }
       return;
     }
-    rollDay();
+    checkDay();
     const now = Date.now();
     const { q, job } = takeNext(queueRef.current, now);
     if (!job) {
@@ -221,17 +212,30 @@ export function usePrehabLog(levels: Record<string, number>) {
       if (onTheWire === wire) onTheWire = null;
       pump();
     });
-  }, [rollDay, saveQueue]);
+  }, [checkDay, saveQueue]);
 
   // Runner + listeners: back on screen re-checks the day and retries now; so does the network returning.
+  // While the page is visible the day is also checked every minute, for a screen left open past midnight.
   useEffect(() => {
     alive.current = true;
+    let dayCheck: ReturnType<typeof setInterval> | undefined;
+    const watchDay = (on: boolean) => {
+      if (on && !dayCheck) dayCheck = setInterval(() => { if (checkDay()) pump(); }, DAY_CHECK_MS);
+      if (!on && dayCheck) {
+        clearInterval(dayCheck);
+        dayCheck = undefined;
+      }
+    };
     const back = () => {
-      rollDay();
+      checkDay();
       saveQueue(retryNow(queueRef.current));
       pump();
     };
-    const onVisibility = () => { if (document.visibilityState === "visible") back(); };
+    const onVisibility = () => {
+      const visible = document.visibilityState === "visible";
+      watchDay(visible);
+      if (visible) back();
+    };
     const onOnline = () => {
       saveQueue(retryNow(queueRef.current));
       pump();
@@ -239,22 +243,33 @@ export function usePrehabLog(levels: Record<string, number>) {
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", back);
     window.addEventListener("online", onOnline);
+    watchDay(document.visibilityState === "visible");
     pump();
     return () => {
       alive.current = false;
+      watchDay(false);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", back);
       window.removeEventListener("online", onOnline);
       if (sendTimer.current) clearTimeout(sendTimer.current);
       sendTimer.current = undefined;
     };
-  }, [pump, rollDay, saveQueue]);
+  }, [checkDay, pump, saveQueue]);
+
+  // Today's daily row from the sheet (the older app's, or another phone's), taken once when history
+  // loads: its weights are carried into the row we send; its notes fill an untouched notes box.
+  // Taking it sends nothing by itself (lib/prehabDay: seedFromSheet, dayActive).
+  const sheetSessions = historyQuery.data?.sessions;
+  useEffect(() => {
+    if (!sheetSessions) return;
+    const cur = dayRef.current;
+    const next = seedFromSheet(cur, sheetSessions);
+    if (next !== cur) saveDay(next);
+  }, [sheetSessions, day.date, saveDay]);
 
   // The daily row: 2 s after the notes or the done counts last changed. Each change restarts the wait.
   useEffect(() => {
-    const sent = readSent();
-    const unchanged = sent !== null && sent.date === day.date && sent.sig === daySig(day, levels);
-    if (unchanged || !wantsDayRow(day)) {
+    if (pendingDayRow(day, levels, readSent()) === null) {
       setDayPending(false);
       return;
     }
@@ -262,7 +277,7 @@ export function usePrehabLog(levels: Record<string, number>) {
     const t = setTimeout(() => {
       dayTimer.current = undefined;
       setDayPending(false);
-      saveQueue(withDayJob(queueRef.current, dayRef.current, levelsRef.current));
+      saveQueue(queueDayRow(queueRef.current, dayRef.current, levelsRef.current));
       pump();
     }, DAY_DEBOUNCE_MS);
     dayTimer.current = t;
@@ -272,25 +287,34 @@ export function usePrehabLog(levels: Record<string, number>) {
     };
   }, [day, levels, pump, saveQueue]);
 
-  /** Apply one exercise's change to today (after the day check); queue its sets when `send` says so. */
+  /**
+   * Apply one exercise's change to the day on screen; queue its sets when `send` says so. If the
+   * date has moved on since the screen was drawn, the change is dropped and the fresh day shows
+   * (returns null): a tap on yesterday's screen never lands on today.
+   */
   const change = useCallback(
     (id: string, edit: (cur: ExerciseDay | undefined, rows: RowView[]) => ExerciseDay, send: (next: ExerciseDay) => boolean): ExerciseDay | null => {
-      const info = BY_LOG_ID.get(id);
+      const info = logExercise(id);
       if (!info) return null;
       const rowsOf = (d: LogDay): RowView[] =>
         rowsFor(info.ex, id, d.exercises[id], lastSets(setRowsRef.current, d.date), lastLoads(legacyRef.current, d.date));
-      const d0 = rollDay();
-      const next = edit(d0.exercises[id], rowsOf(d0));
-      const d1: LogDay = { ...d0, exercises: { ...d0.exercises, [id]: next } };
-      saveDay(d1);
+      const shown = dayRef.current;
+      const r = applyEdit(shown, localDateStr(), (d) => ({ ...d, exercises: { ...d.exercises, [id]: edit(d.exercises[id], rowsOf(d)) } }));
+      if (r.rolled) {
+        startNewDay(shown, r.day);
+        pump();
+        return null;
+      }
+      saveDay(r.day);
+      const next = r.day.exercises[id];
       if (send(next)) {
-        const body = exercisePayload(d1.date, info.ex, id, info.name, next, rowsOf(d1));
+        const body = exercisePayload(r.day.date, info.ex, id, info.name, next, rowsOf(r.day));
         saveQueue(enqueue(queueRef.current, { key: `${body.date}|${body.exercise_id}`, kind: "sets", body }));
         pump();
       }
       return next;
     },
-    [pump, rollDay, saveDay, saveQueue],
+    [pump, saveDay, saveQueue, startNewDay],
   );
 
   /** Tick or untick a set (freezing the numbers it shows). Returns true if the set is now ticked. */
@@ -311,18 +335,25 @@ export function usePrehabLog(levels: Record<string, number>) {
     change(id, (cur) => ({ ...(cur ?? { sets: {} }), effort: e }), () => true);
   }, [change]);
 
+  /** Notes typed on the day on screen; dropped like `change` if the date has moved on. */
   const setNotes = useCallback((text: string) => {
-    const d0 = rollDay();
-    saveDay({ ...d0, notes: text });
-  }, [rollDay, saveDay]);
+    const shown = dayRef.current;
+    const r = applyEdit(shown, localDateStr(), (d) => ({ ...d, notes: text, notesEdited: true }));
+    if (r.rolled) {
+      startNewDay(shown, r.day);
+      pump();
+      return;
+    }
+    saveDay(r.day);
+  }, [pump, saveDay, startNewDay]);
 
   /** Send everything now: the pending daily row too, and no waiting out a backoff. */
   const flush = useCallback(() => {
-    rollDay();
+    checkDay();
     if (dayTimer.current) flushDayRow(dayRef.current);
     saveQueue(retryNow(queueRef.current));
     pump();
-  }, [flushDayRow, pump, rollDay, saveQueue]);
+  }, [checkDay, flushDayRow, pump, saveQueue]);
 
   const saved = queueStatus(queue);
   const status: typeof saved = saved === "saved" && dayPending ? "saving" : saved;

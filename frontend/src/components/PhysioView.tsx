@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "../api/gym";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, PREHAB_HISTORY_LIMIT } from "../api/gym";
 import { localDateStr } from "../lib/prehabLog";
 import { PROGRAMME_START, SummaryLine, buildPhysioSummary, rangeFor } from "../lib/physioSummary";
+import type { status as queueStatus } from "../lib/syncQueue";
 
 type Preset = "2w" | "4w" | "since-programme" | "custom";
 
@@ -48,8 +49,10 @@ function Block({ name, lines, index }: { name: string; lines: SummaryLine[]; ind
   );
 }
 
-export default function PhysioView({ onClose }: { onClose: () => void }) {
+/** `status` = the Prehab save pill's state: until "saved", the sheet (and so this screen) can be behind the phone. */
+export default function PhysioView({ status, onClose }: { status: ReturnType<typeof queueStatus>; onClose: () => void }) {
   const today = localDateStr();
+  const queryClient = useQueryClient();
   const [preset, setPreset] = useState<Preset>("4w");
   const [custom, setCustom] = useState("");
   const { from, to } = rangeFor(preset, today, custom || undefined);
@@ -62,9 +65,19 @@ export default function PhysioView({ onClose }: { onClose: () => void }) {
   });
   const history = useQuery({
     queryKey: ["prehab-history"],
-    queryFn: () => api.getPrehabHistory(200),
+    queryFn: () => api.getPrehabHistory(PREHAB_HISTORY_LIMIT),
     refetchOnMount: "always",
   });
+
+  // Once the phone's last sets reach the sheet, fetch again so this screen shows them.
+  const prevStatus = useRef(status);
+  useEffect(() => {
+    if (status === "saved" && prevStatus.current !== "saved") {
+      void queryClient.invalidateQueries({ queryKey: ["prehab-sets-range"] });
+      void queryClient.invalidateQueries({ queryKey: ["prehab-history"] });
+    }
+    prevStatus.current = status;
+  }, [status, queryClient]);
 
   const summary = useMemo(
     () => (sets.data && history.data ? buildPhysioSummary(sets.data.sets, history.data.sessions, from, to) : null),
@@ -114,6 +127,11 @@ export default function PhysioView({ onClose }: { onClose: () => void }) {
           </label>
         </div>
         <p className="mt-2 text-base text-gray-300">{fmtDate(from)} to {fmtDate(to)}</p>
+        {status !== "saved" && (
+          <p role="status" className="mt-3 px-3 py-2 rounded-xl bg-amber-900/40 text-base font-semibold text-amber-200 ring-1 ring-amber-700/60">
+            Some sets on this phone aren't saved yet.
+          </p>
+        )}
 
         {failed ? (
           <p className="mt-6 text-lg text-red-300">Couldn't load the log. Check your connection.</p>

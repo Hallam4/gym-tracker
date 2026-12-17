@@ -232,11 +232,17 @@ describe("progress", () => {
     expect(sectionDone("proprioception", day, {}, {}, {})).toEqual({ done: 1, total: 1 });
   });
 
-  it("dayRowPayload keeps the old columns and has no weights", () => {
+  it("dayRowPayload keeps the old columns and has no weights of its own", () => {
     const day: LogDay = { date: today, notes: "n", exercises: Object.fromEntries([full("sr-prone-ha", [""], 3)]) };
     const p = dayRowPayload(day, {}, {}, {});
     expect(Object.keys(p.sections).sort()).toEqual(["lowerback", "proprioception", "shoulders"]);
     expect(p).toMatchObject({ date: today, done: 1, total: 7, notes: "n" });
     expect(p.detail).toEqual({ shoulderrehab: { done: 1, total: 7 }, weights: {} });
+  });
+
+  it("dayRowPayload carries forward the weights passed in (the older app's, from today's daily row)", () => {
+    const day: LogDay = { date: today, notes: "", exercises: Object.fromEntries([full("sr-prone-ha", [""], 3)]) };
+    const old = { "sr-prone-ha": "1", "sr-supine-rotation": "3" };
+    expect(dayRowPayload(day, {}, {}, {}, old).detail).toEqual({ shoulderrehab: { done: 1, total: 7 }, weights: old });
   });
 });

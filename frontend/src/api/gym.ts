@@ -268,6 +268,12 @@ export interface PrehabSetsResponse {
   sets: PrehabSetRow[];
 }
 
+/**
+ * Daily rows fetched for the Prehab tab and the For Adham screen. Both use the ["prehab-history"]
+ * query key, so both must ask for the same number of rows.
+ */
+export const PREHAB_HISTORY_LIMIT = 1000;
+
 export const api = {
   // New Structure-based endpoints
   getStructure: (type: string) =>

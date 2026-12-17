@@ -14,7 +14,18 @@ export type Effort = "easy" | "right" | "hard";
  */
 export interface SetEntry { done: boolean; amount: string; weight: string; frozen?: boolean }
 export interface ExerciseDay { effort?: Effort; sets: Record<string, SetEntry> }
-export interface LogDay { date: string; exercises: Record<string, ExerciseDay>; notes: string }
+export interface LogDay {
+  date: string;
+  exercises: Record<string, ExerciseDay>;
+  notes: string;
+  /** Set once he types in the notes this day, so notes from the sheet never replace his (see seedFromSheet). */
+  notesEdited?: boolean;
+  /**
+   * This day's daily row as first fetched from the sheet (the older app or another phone wrote it).
+   * Kept once: its notes seed an untouched day; its weights are carried into the daily row we send.
+   */
+  sheetRow?: { notes: string; weights: Record<string, string> };
+}
 
 export const rowKey = (side: Side, set: number): string => `${side}:${set}`;
 
@@ -196,13 +207,23 @@ export function mainProgress(day: LogDay, levels: Record<string, number>, last: 
   return sectionDone("shoulderrehab", day, levels, last, legacy);
 }
 
-/** The existing daily row: the three old columns; done/total = Subscap Rehab. */
-export function dayRowPayload(day: LogDay, levels: Record<string, number>, last: Record<string, LastSet>, legacy: Record<string, LastLoad>): PrehabCompleteRequest {
+/**
+ * The existing daily row: the three old columns; done/total = Subscap Rehab. This app records weights
+ * in the set log, so `weights` is only what the sheet's row already held (the older app's), carried
+ * forward so the overwrite doesn't erase them.
+ */
+export function dayRowPayload(
+  day: LogDay,
+  levels: Record<string, number>,
+  last: Record<string, LastSet>,
+  legacy: Record<string, LastLoad>,
+  weights: Record<string, string> = {},
+): PrehabCompleteRequest {
   const main = mainProgress(day, levels, last, legacy);
   const sections = Object.fromEntries(
     (["shoulders", "lowerback", "proprioception"] as SectionId[]).map((s) => [s, sectionDone(s, day, levels, last, legacy)]),
   );
-  return { date: day.date, done: main.done, total: main.total, sections, notes: day.notes, detail: { shoulderrehab: main, weights: {} } };
+  return { date: day.date, done: main.done, total: main.total, sections, notes: day.notes, detail: { shoulderrehab: main, weights: { ...weights } } };
 }
 
 /**
