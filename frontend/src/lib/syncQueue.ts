@@ -21,8 +21,15 @@ const isInFlight = (q: Queue, j: { key: string; version: number }): boolean =>
 export function enqueue(q: Queue, job: Omit<Job, "version">): Queue {
   const version = q.lastVersion + 1;
   const next = { ...job, version } as Job;
-  const i = q.jobs.findIndex((j) => j.key === job.key && !isInFlight(q, j));
-  const jobs = i >= 0 ? q.jobs.map((j, n) => (n === i ? next : j)) : [...q.jobs, next];
+  // Every job is a full snapshot: drop all waiting jobs for this key, keep the new one at the earliest slot.
+  const stale = (j: Job): boolean => j.key === job.key && !isInFlight(q, j);
+  const first = q.jobs.findIndex(stale);
+  const jobs: Job[] = [];
+  q.jobs.forEach((j, n) => {
+    if (n === first) jobs.push(next);
+    if (!stale(j)) jobs.push(j);
+  });
+  if (first < 0) jobs.push(next);
   return { ...q, jobs, lastVersion: version };
 }
 
@@ -68,10 +75,9 @@ export function deserialize(s: string | null): Queue {
   try {
     const p = JSON.parse(s);
     if (!p || !Array.isArray(p.jobs)) return emptyQueue();
-    const jobs: Job[] = p.jobs;
-    if (!jobs.every((j) => j && typeof j.key === "string" && typeof j.version === "number" && (j.kind === "sets" || j.kind === "day") && j.body)) {
-      return emptyQueue();
-    }
+    const valid = (j: Job): boolean =>
+      !!j && typeof j.key === "string" && typeof j.version === "number" && (j.kind === "sets" || j.kind === "day") && !!j.body;
+    const jobs: Job[] = p.jobs.filter(valid);
     const num = (v: unknown): number => (typeof v === "number" && isFinite(v) ? v : 0);
     return {
       jobs,

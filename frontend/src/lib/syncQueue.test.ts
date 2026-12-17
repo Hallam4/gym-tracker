@@ -111,3 +111,31 @@ describe("persistence", () => {
     expect(deserialize('{"jobs":"x"}')).toEqual(emptyQueue());
   });
 });
+
+describe("fix round 1", () => {
+  it("a failed in-flight job is not reordered behind a newer same-key job", () => {
+    let q = enqueue(emptyQueue(), sets("2026-12-17", "a", "easy"));
+    const t = takeNext(q, 0);
+    q = enqueue(t.q, sets("2026-12-17", "a", "right"));
+    q = markFailed(q, t.job!, 0);
+    q = enqueue(q, sets("2026-12-17", "a", "hard"));
+    expect(q.jobs.map((j) => j.version)).toEqual([3]);
+    const t2 = takeNext(retryNow(q), 0);
+    expect(t2.job?.version).toBe(3);
+    expect(markSent(t2.q, t2.job!).jobs).toEqual([]);
+  });
+
+  it("the newest same-key job takes the earliest waiting position", () => {
+    const base = emptyQueue();
+    const mk = (id: string, version: number): Job => ({ ...sets("2026-12-17", id), version } as Job);
+    const q: Queue = { ...base, jobs: [mk("a", 1), mk("b", 2), mk("a", 3)], lastVersion: 3 };
+    const r = enqueue(q, sets("2026-12-17", "a"));
+    expect(r.jobs.map((j) => `${j.key}#${j.version}`)).toEqual(["2026-12-17|a#4", "2026-12-17|b#2"]);
+  });
+
+  it("deserialize keeps valid jobs and drops malformed ones", () => {
+    const good = { ...sets("2026-12-17", "a"), version: 1 };
+    const s = JSON.stringify({ jobs: [good, { key: 5 }, null], failures: 0, nextAttemptAt: 0, lastVersion: 1 });
+    expect(deserialize(s).jobs).toEqual([good]);
+  });
+});
