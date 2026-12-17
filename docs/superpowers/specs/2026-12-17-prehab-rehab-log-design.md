@@ -76,7 +76,7 @@ LEFT
 ### Saving
 
 - Every change to an exercise (tick, untick, weight or reps of a ticked set, effort) sends that exercise's whole state for the day to the backend, which replaces that exercise's rows for that date. Repeating a send is harmless.
-- Sends go one at a time from a queue kept on the phone, retried until they succeed (Render's free tier sleeps; the first send can take 60 s). A pill shows "saved ✓", "saving..." or "not saved yet".
+- Sends go one at a time from a queue kept on the phone, retried until they succeed (Render's free tier sleeps; the first send can take 60 s). A pill shows "saved ✓", "saving..." or "not saved yet". The pill sits in the floating clock dock, so it stays visible while scrolling (amended 17 Dec after the final review; the mockup above shows it in the summary row).
 - The daily row in the existing "Prehab" tab (notes, totals) is also saved automatically. "Complete Session" becomes "Finish session": it stops the clock; it is no longer needed to save.
 - The day is checked whenever the app comes back to the screen and before every send. A new day starts a fresh session; anything unsent from yesterday still goes to yesterday's date.
 
@@ -107,7 +107,7 @@ Notes
 
 - Date range presets: 2 weeks, 4 weeks, since 12 Aug (programme start), or a picked date. Large, high-contrast text for handing over the phone.
 - Weights shown once per side when every set used the same weight, else per set ("2.5 2.5 2.0 kg").
-- **Older sessions** (daily rows from before the set log): shown in the same lists from `/api/prehab/history`, marked "reps not recorded". They show only what was saved: the exercise's weight if one was logged, and the session's "N of 7 exercises completed". Old rows never recorded sets per exercise, so none are shown. A date that has set-log rows uses only those.
+- **Older sessions** (daily rows from before the set log): shown in the same lists from `/api/prehab/history`, marked "reps not recorded". They show only what was saved: the exercise's weight if one was logged, and the session's "N of 7 exercises completed". Old rows never recorded sets per exercise, so none are shown. A date that has set-log rows uses those for its session count and for the exercises they cover; an Adham exercise with a weight in that date's daily row but no set rows still gets an old-style "reps not recorded" line (changeover day, amended 17 Dec after the final review).
 - **A session** = a day with at least one Adham set logged (or, for older rows, rehab done > 0 or an Adham weight saved). The same rule drives "this week x/3" (Monday to Sunday) and "x a week" on the Adham screen.
 
 ## My calls (flagged so you can change them)
