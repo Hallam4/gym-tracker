@@ -1,171 +1,181 @@
-import { useState, useEffect } from "react";
-import { PREHAB_SECTIONS, SectionId, PrehabExercise } from "../data/prehabData";
-import { usePrehabSession } from "../hooks/usePrehabSession";
+import { useCallback, useState } from "react";
+import { PREHAB_SECTIONS, SectionId } from "../data/prehabData";
+import { hasTickedSet, usePrehabLog } from "../hooks/usePrehabLog";
 import { useSessionTimer } from "../hooks/useSessionTimer";
-import { overallProgress, sectionProgress, activeExercise, shoulderRehabThisWeek, sessionTotal, lastLoads } from "../lib/prehabSession";
 import { usePrehabLevels } from "../hooks/usePrehabLevels";
+import { mainProgress, sectionDone } from "../lib/prehabLog";
+import { isRehabSessionDay, sessionsThisWeek } from "../lib/physioSummary";
 import SessionTimer from "./SessionTimer";
+import SaveStatus from "./SaveStatus";
+import PrehabLogCard from "./PrehabLogCard";
 import PrehabSection from "./PrehabSection";
 import Toast from "./Toast";
 
 const TIMER_KEY = "gym-prehab-v2-timer";
+const MAIN = PREHAB_SECTIONS.filter((s) => s.group === "main");
+const OTHER = PREHAB_SECTIONS.filter((s) => s.group === "other");
+const MAIN_IDS = new Set(MAIN.flatMap((s) => s.exercises.map((e) => e.id)));
 
 const fmtDate = (iso: string) =>
   new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 export default function PrehabTab() {
-  const { day, log, setSetsDone, setWeight, setNotes, completeSession, isSaving, isSaved, saveError } = usePrehabSession();
   const { levels, setLevel } = usePrehabLevels();
+  const log = usePrehabLog(levels);
   const timer = useSessionTimer(TIMER_KEY);
-  const [open, setOpen] = useState<Record<SectionId, boolean>>({
-    shoulderrehab: true,
-    shoulders: false,
-    lowerback: false,
-    proprioception: false,
-    assessment: false,
-  });
-  const [errorDismissed, setErrorDismissed] = useState(false);
-  const [justSaved, setJustSaved] = useState(false);
+  const [otherOpen, setOtherOpen] = useState(false);
+  const [open, setOpen] = useState<Partial<Record<SectionId, boolean>>>({});
+  const [toast, setToast] = useState<string | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
 
-  // Show "Saved!" briefly after a successful save, then revert (mutation.isSuccess stays true).
-  useEffect(() => {
-    if (!isSaved) return;
-    setJustSaved(true);
-    timer.resetStopwatch(); // clock resets when a session is completed
-    const t = setTimeout(() => setJustSaved(false), 2000);
-    return () => clearTimeout(t);
-  }, [isSaved]);
+  const { day } = log;
+  const today = day.date;
+  const main = mainProgress(day, levels, log.last, log.legacyLoads);
+  const pct = main.total > 0 ? Math.round((main.done / main.total) * 100) : 0;
 
-  const overall = overallProgress(day, levels);
-  const pct = overall.total > 0 ? Math.round((overall.done / overall.total) * 100) : 0;
-  const srToday = sectionProgress("shoulderrehab", day, levels);
-  const srWeek = shoulderRehabThisWeek(log, day.date);
-  const hasProgress = overall.done > 0 || srToday.done > 0;
-  // Last session's load per exercise (sessions before today): prefills the cards and fills untouched loads on save.
-  const last = lastLoads(log, day.date);
+  // A session = a day with an Adham set ticked. Today comes from the phone too: the fetched rows date from page load.
+  const rehabToday = Object.entries(day.exercises).some(([id, e]) => MAIN_IDS.has(id) && Object.values(e.sets).some((s) => s.done));
+  const countedToday = isRehabSessionDay(today, log.setRows, log.legacy.find((l) => l.date === today));
+  const week = sessionsThisWeek(today, log.setRows, log.legacy) + (rehabToday && !countedToday ? 1 : 0);
 
-  // Look up an exercise to decide whether logging a set should start a rest.
-  const exById = (exId: string): PrehabExercise | undefined =>
-    PREHAB_SECTIONS.flatMap((s) => s.exercises).find((e) => e.id === exId);
+  // Recent log: today from the phone (once there's something in it), earlier days from the sheet.
+  const todayActive = hasTickedSet(day) || day.notes.trim() !== "";
+  const recent = [
+    ...(todayActive ? [{ date: today, rehab: main, notes: day.notes.trim() }] : []),
+    ...log.legacy
+      .filter((l) => !(todayActive && l.date === today))
+      .map((l) => ({ date: l.date, rehab: l.detail?.shoulderrehab ?? { done: 0, total: main.total }, notes: (l.notes ?? "").trim() })),
+  ].slice(0, 20);
 
-  const handleSetsDone = (exId: string, setsDone: number) => {
-    const prev = day.entries[exId]?.setsDone ?? 0;
-    setSetsDone(exId, setsDone);
-    const raw = exById(exId);
-    const ex = raw ? activeExercise(raw, levels[exId] ?? 1) : undefined;
-    if (ex && setsDone > prev && (ex.kind === "loaded" || ex.kind === "reps")) {
-      timer.startRest();
-    }
-  };
+  const onRest = () => timer.startRest();
 
-  const handleComplete = () => {
-    setErrorDismissed(false);
-    completeSession(levels, last);
+  const finish = () => {
+    const allSaved = log.status === "saved";
+    log.flush();
+    timer.resetStopwatch();
+    setToast(allSaved ? "Session finished, all saved" : "Session finished, still saving in the background");
   };
 
   return (
     <div>
       <div className="flex items-center justify-between mb-1">
         <h2 className="text-lg font-bold text-white">Daily Prehab</h2>
-        <span className="text-xs text-gray-500">{fmtDate(day.date)}</span>
+        <span className="text-xs text-gray-500">{fmtDate(today)}</span>
       </div>
 
       <SessionTimer timer={timer} />
 
-      {/* Overall progress */}
-      <div className="flex items-center gap-2 mb-4">
-        <div className="flex-1 h-2.5 bg-gray-800 rounded-full overflow-hidden" role="progressbar" aria-valuenow={overall.done} aria-valuemin={0} aria-valuemax={overall.total}>
+      {/* Subscap Rehab today, this week, save state */}
+      <div className="flex items-center gap-2">
+        <span className="flex items-center gap-2 shrink-0 text-[15px] font-bold text-gray-200">
+          <span aria-hidden="true">🩺</span>
+          Subscap Rehab
+        </span>
+        <div
+          className="flex-1 h-2.5 bg-gray-800 rounded-full overflow-hidden"
+          role="progressbar"
+          aria-label="Subscap Rehab today"
+          aria-valuenow={main.done}
+          aria-valuemin={0}
+          aria-valuemax={main.total}
+        >
           <div className="h-full rounded-full bg-gradient-to-r from-green-600 to-emerald-500 transition-all duration-500" style={{ width: `${pct}%` }} />
         </div>
         <span className={`text-xs tabular-nums ${pct >= 100 ? "text-green-400" : "text-gray-300"}`}>
-          {overall.done}/{overall.total}
+          {main.done}/{main.total}
         </span>
       </div>
-
-      <div className="mb-4 -mt-2 flex items-center gap-2 text-xs">
+      <div className="flex items-center gap-2 mt-2 mb-4 text-xs">
         <span className="px-2 py-1 rounded-lg bg-gray-800/60 text-gray-300">
-          🩺 Shoulder rehab: <span className="tabular-nums">{srWeek}/3</span> this week
-          {srToday.done > 0 && <span className="text-gray-500"> · today {srToday.done}/{srToday.total}</span>}
+          this week <span className="tabular-nums">{week}/3</span>
+        </span>
+        <span className="ml-auto">
+          <SaveStatus status={log.status} />
         </span>
       </div>
 
-      {/* Sections */}
-      {PREHAB_SECTIONS.map((section) => (
-        <PrehabSection
-          key={section.id}
-          section={section}
-          day={day}
-          progress={sectionProgress(section.id, day, levels)}
-          levels={levels}
-          last={last}
-          open={open[section.id]}
-          onToggle={() => setOpen((o) => ({ ...o, [section.id]: !o[section.id] }))}
-          onSetsDone={handleSetsDone}
-          onWeightChange={setWeight}
-          onLevelChange={setLevel}
-        />
+      {log.loading && <p className="-mt-2 mb-3 text-xs text-gray-500">Loading last session…</p>}
+      {log.loadFailed && <p className="-mt-2 mb-3 text-xs text-amber-300">Couldn't load your history. Check your connection.</p>}
+
+      {/* Adham's block */}
+      {MAIN.flatMap((s) => s.exercises).map((def) => (
+        <PrehabLogCard key={def.id} def={def} log={log} levels={levels} onLevelChange={setLevel} onRest={onRest} />
       ))}
 
-      {/* Notes (saved with today's session) */}
+      {/* Other prehab, folded away */}
+      <div className="mt-4 mb-3">
+        <button
+          onClick={() => setOtherOpen((o) => !o)}
+          aria-expanded={otherOpen}
+          className="w-full flex items-center justify-between gap-2 px-1 py-2 touch-target"
+        >
+          <span className="min-w-0 text-left">
+            <span className="block text-[15px] font-bold text-gray-200">Other prehab</span>
+            <span className="block text-xs text-gray-500 truncate">{OTHER.map((s) => s.label).join(", ")}</span>
+          </span>
+          <span className={`text-gray-500 text-sm transition-transform duration-200 ${otherOpen ? "rotate-90" : ""}`} aria-hidden="true">&#9656;</span>
+        </button>
+        {otherOpen && (
+          <div className="mt-1 pl-1">
+            {OTHER.map((section) => (
+              <PrehabSection
+                key={section.id}
+                section={section}
+                progress={sectionDone(section.id, day, levels, log.last, log.legacyLoads)}
+                open={!!open[section.id]}
+                onToggle={() => setOpen((o) => ({ ...o, [section.id]: !o[section.id] }))}
+                log={log}
+                levels={levels}
+                onLevelChange={setLevel}
+                onRest={onRest}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Notes (saved as you type) */}
       <div className="mt-4">
         <label htmlFor="prehab-notes" className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Notes</label>
         <textarea
           id="prehab-notes"
-          value={day.notes ?? ""}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Niggles, loads, how a level felt… (saved with today's session)"
+          value={day.notes}
+          onChange={(e) => log.setNotes(e.target.value)}
+          placeholder="Niggles, rotation-check angles, how it felt… (saved as you type)"
           rows={2}
           className="w-full rounded-xl bg-gray-900 ring-1 ring-gray-800/60 px-3 py-2 text-sm text-gray-200 placeholder-gray-600 resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         />
       </div>
 
-      {/* Complete */}
+      {/* Finish: stops the clock and sends anything waiting; saving doesn't depend on it */}
       <button
-        onClick={handleComplete}
-        disabled={!hasProgress || isSaving}
-        className={`w-full mt-4 py-4 rounded-2xl font-bold text-lg touch-target transition-all duration-200 active:scale-[0.98] ${
-          justSaved
-            ? "bg-green-600 text-white"
-            : !hasProgress || isSaving
-              ? "bg-gray-800 text-gray-600 cursor-not-allowed"
-              : "bg-gradient-to-r from-green-600 to-emerald-600 text-white shadow-lg shadow-green-700/25 hover:brightness-110"
-        }`}
+        onClick={finish}
+        className="w-full mt-4 py-4 rounded-2xl font-bold text-lg touch-target transition-all duration-200 active:scale-[0.98] bg-gradient-to-r from-green-600 to-emerald-600 text-white shadow-lg shadow-green-700/25 hover:brightness-110"
       >
-        {isSaving ? "Saving…" : justSaved ? "Saved!" : `Complete Session (${overall.done}/${overall.total})`}
+        Finish session
       </button>
 
       {/* Recent log */}
-      {log.length > 0 && (
+      {recent.length > 0 && (
         <div className="mt-8">
-          <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Recent Log</h3>
+          <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Recent log</h3>
           <div className="space-y-2">
-            {log.slice(0, 20).map((entry) => {
-              const t = sessionTotal(entry);
-              return (
+            {recent.map((entry) => (
               <div key={entry.date} className="px-4 py-2.5 bg-gray-800/40 rounded-xl">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-gray-300">{fmtDate(entry.date)}</span>
-                  <span className={`text-sm font-medium ${t.total > 0 && t.done === t.total ? "text-green-400" : "text-gray-400"}`}>
-                    {t.done}/{t.total}
+                  <span className={`text-sm font-medium tabular-nums ${entry.rehab.total > 0 && entry.rehab.done === entry.rehab.total ? "text-green-400" : "text-gray-400"}`}>
+                    Rehab {entry.rehab.done}/{entry.rehab.total}
                   </span>
                 </div>
-                {entry.notes && (
-                  <p className="mt-1 text-xs text-gray-400 whitespace-pre-wrap">📝 {entry.notes}</p>
-                )}
+                {entry.notes && <p className="mt-1 text-xs text-gray-400 whitespace-pre-wrap">📝 {entry.notes}</p>}
               </div>
-              );
-            })}
+            ))}
           </div>
         </div>
       )}
 
-      {saveError && !errorDismissed && (
-        <Toast
-          message="Couldn't save — check your connection and try again."
-          type="error"
-          onDismiss={() => setErrorDismissed(true)}
-        />
-      )}
+      {toast && <Toast message={toast} type="success" onDismiss={dismissToast} />}
 
       {/* Spacer so the floating clock doesn't cover the last content */}
       <div aria-hidden="true" className="h-20" />

@@ -1,23 +1,20 @@
 import { PrehabSectionDef } from "../data/prehabData";
-import { DayState, LastLoad, SectionProgress } from "../lib/prehabSession";
-import PrehabExerciseCard from "./PrehabExerciseCard";
-import PrehabProgressionCard from "./PrehabProgressionCard";
+import type { PrehabLog } from "../hooks/usePrehabLog";
+import PrehabLogCard from "./PrehabLogCard";
 
 interface Props {
   section: PrehabSectionDef;
-  day: DayState;
-  progress: SectionProgress;
-  levels: Record<string, number>;
-  last: Record<string, LastLoad>;
-  onLevelChange: (exId: string, level: number) => void;
+  progress: { done: number; total: number };
   open: boolean;
   onToggle: () => void;
-  onSetsDone: (exId: string, setsDone: number) => void;
-  onWeightChange: (exId: string, weight: string) => void;
+  log: PrehabLog;
+  levels: Record<string, number>;
+  onLevelChange: (exId: string, level: number) => void;
+  onRest: () => void;
 }
 
-export default function PrehabSection({ section, day, progress, levels, last, onLevelChange, open, onToggle, onSetsDone, onWeightChange }: Props) {
-  const complete = progress.done === progress.total;
+export default function PrehabSection({ section, progress, open, onToggle, log, levels, onLevelChange, onRest }: Props) {
+  const complete = progress.total > 0 && progress.done === progress.total;
   return (
     <div className="mb-3">
       <button
@@ -39,29 +36,9 @@ export default function PrehabSection({ section, day, progress, levels, last, on
 
       {open && (
         <div className="mt-2">
-          {section.exercises.map((ex) =>
-            ex.levels ? (
-              <PrehabProgressionCard
-                key={ex.id}
-                exercise={ex}
-                level={levels[ex.id] ?? 1}
-                entry={day.entries[ex.id]}
-                last={last[ex.id]}
-                onLevelChange={(lvl) => onLevelChange(ex.id, lvl)}
-                onSetsDone={(setsDone) => onSetsDone(ex.id, setsDone)}
-                onWeightChange={(w) => onWeightChange(ex.id, w)}
-              />
-            ) : (
-              <PrehabExerciseCard
-                key={ex.id}
-                exercise={ex}
-                entry={day.entries[ex.id]}
-                last={last[ex.id]}
-                onSetsDone={(setsDone) => onSetsDone(ex.id, setsDone)}
-                onWeightChange={(w) => onWeightChange(ex.id, w)}
-              />
-            )
-          )}
+          {section.exercises.map((def) => (
+            <PrehabLogCard key={def.id} def={def} log={log} levels={levels} onLevelChange={onLevelChange} onRest={onRest} />
+          ))}
         </div>
       )}
     </div>

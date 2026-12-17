@@ -142,7 +142,7 @@ export const PREHAB_SECTIONS: PrehabSectionDef[] = [
     group: "main",
     label: "Shoulder Rehab",
     icon: "🩺",
-    daily: false, // Adham's clinician block: 2–3×/wk. daily:false keeps it out of the 3 sheet section-columns, but it DOES count toward the overall total/% (see countsTowardTotal, user decision 17 Aug 2026)
+    daily: false, // Adham's clinician block: 2–3×/wk. daily:false keeps it out of the 3 sheet section-columns; it is the main score, Subscap Rehab x/7 (mainProgress in lib/prehabLog)
     // Dumbbells loaded with 1.25 kg plates, one each end → the real step is 2.5 kg (user, 7 Dec 2026).
     // Banded IR is a band: its number is steps from the anchor, not kg.
     exercises: [
