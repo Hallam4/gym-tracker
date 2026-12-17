@@ -1,0 +1,183 @@
+import { PREHAB_SECTIONS, PrehabExercise, SectionId, measureOf } from "../data/prehabData";
+import type { PrehabCompleteRequest, PrehabExerciseLogReq, PrehabSetIn, PrehabSetRow } from "../api/gym";
+import { activeExercise, clampLevel, LastLoad } from "./prehabSession";
+
+// Pure day model for the set-by-set prehab log. No React, no DOM, no network.
+
+export type Side = "R" | "L" | "";
+export type Effort = "easy" | "right" | "hard";
+
+/** Only for rows the user touched. `amount` = reps or seconds as typed. */
+export interface SetEntry { done: boolean; amount: string; weight: string }
+export interface ExerciseDay { effort?: Effort; sets: Record<string, SetEntry> }
+export interface LogDay { date: string; exercises: Record<string, ExerciseDay>; notes: string }
+
+export const rowKey = (side: Side, set: number): string => `${side}:${set}`;
+
+export function localDateStr(d: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Ladder exercises log each level under its own id. */
+export function logId(exId: string, level: number | null): string {
+  return level == null ? exId : `${exId}.L${level}`;
+}
+
+export function ensureDay(day: LogDay, today: string): LogDay {
+  return day.date === today ? day : { date: today, exercises: {}, notes: "" };
+}
+
+type Active = Pick<PrehabExercise, "perSide">;
+export function sidesOf(ex: Active): Side[] { return ex.perSide ? ["R", "L"] : [""]; }
+export function countedSide(ex: Active): Side { return ex.perSide ? "R" : ""; }
+
+// ── History ─────────────────────────────────────────────────────────────────
+
+export interface LastSet { weight: string; amount: string; date: string }
+
+/** Newest set per `${exercise_id}|${side}:${set}` from days strictly before `before`. */
+export function lastSets(rows: PrehabSetRow[], before: string): Record<string, LastSet> {
+  const out: Record<string, LastSet> = {};
+  const stamps: Record<string, string> = {};
+  for (const r of rows) {
+    if (r.date >= before) continue;
+    const k = `${r.exercise_id}|${r.side}:${r.set}`;
+    const stamp = `${r.date}|${r.saved_at}`;
+    if (k in out && stamps[k] >= stamp) continue;
+    stamps[k] = stamp;
+    out[k] = { weight: r.weight, amount: r.reps != null ? String(r.reps) : r.seconds != null ? String(r.seconds) : "", date: r.date };
+  }
+  return out;
+}
+
+// ── Rows ────────────────────────────────────────────────────────────────────
+
+export interface RowView { key: string; side: Side; set: number; last: string; weight: string; amount: string; done: boolean }
+
+function lastText(l: LastSet | undefined, seconds: boolean): string {
+  if (!l) return "-";
+  const amt = l.amount === "" ? "" : seconds ? `${l.amount} s` : l.amount;
+  if (l.weight !== "" && amt !== "") return `${l.weight} x ${amt}`;
+  return l.weight !== "" ? l.weight : amt !== "" ? amt : "-";
+}
+
+/** Last time this exercise and side: the same set if it was done, else the highest set done. */
+function lastFor(last: Record<string, LastSet>, id: string, side: Side, set: number): LastSet | undefined {
+  const exact = last[`${id}|${side}:${set}`];
+  if (exact) return exact;
+  const prefix = `${id}|${side}:`;
+  let best = -1;
+  let found: LastSet | undefined;
+  for (const [k, v] of Object.entries(last)) {
+    if (!k.startsWith(prefix)) continue;
+    const n = Number(k.slice(prefix.length));
+    if (Number.isInteger(n) && n > best) { best = n; found = v; }
+  }
+  return found;
+}
+
+/** `ex` is the ACTIVE exercise (see activeExercise); `id` is its logId. */
+export function rowsFor(
+  ex: PrehabExercise,
+  id: string,
+  day: ExerciseDay | undefined,
+  last: Record<string, LastSet>,
+  legacy: Record<string, LastLoad>,
+): RowView[] {
+  const measure = measureOf(ex);
+  const loaded = ex.kind === "loaded";
+  const plainId = id.replace(/\.L\d+$/, "");
+  const rows: RowView[] = [];
+  for (const side of sidesOf(ex)) {
+    let above = "";
+    for (let set = 1; set <= ex.sets; set++) {
+      const key = rowKey(side, set);
+      const typed = day?.sets[key];
+      const l = lastFor(last, id, side, set);
+      let weight = "";
+      if (loaded) {
+        if (typed && typed.weight !== "") weight = typed.weight;
+        else if (l && l.weight !== "") weight = l.weight;
+        else if ((side === "R" || side === "") && legacy[plainId]?.weight) weight = legacy[plainId].weight;
+        else weight = above;
+      }
+      above = weight;
+      const amount = measure === "none" ? "" : typed && typed.amount !== "" ? typed.amount : ex.target != null ? String(ex.target) : "";
+      rows.push({ key, side, set, last: lastText(l, measure === "seconds"), weight, amount, done: typed?.done ?? false });
+    }
+  }
+  return rows;
+}
+
+export function isLogDone(ex: PrehabExercise, rows: RowView[]): boolean {
+  const counted = rows.filter((r) => r.side === countedSide(ex));
+  return counted.length > 0 && counted.every((r) => r.done);
+}
+
+// ── Payloads ────────────────────────────────────────────────────────────────
+
+function toInt(s: string): number | null {
+  const n = parseInt(s, 10);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function exercisePayload(
+  date: string,
+  ex: PrehabExercise,
+  id: string,
+  name: string,
+  day: ExerciseDay | undefined,
+  rows: RowView[],
+): PrehabExerciseLogReq {
+  const measure = measureOf(ex);
+  const loaded = ex.kind === "loaded";
+  const sets: PrehabSetIn[] = rows.filter((r) => r.done).map((r) => {
+    const n = measure === "none" ? null : toInt(r.amount);
+    return {
+      side: r.side,
+      set: r.set,
+      reps: measure === "reps" ? n : null,
+      seconds: measure === "seconds" ? n : null,
+      weight: loaded ? r.weight : "",
+      unit: loaded ? (ex.unit === "steps" ? "band steps" : "kg") : "",
+    };
+  });
+  return { date, exercise_id: id, exercise: name, effort: day?.effort ?? "", sets };
+}
+
+// ── Progress ────────────────────────────────────────────────────────────────
+
+interface Progress { done: number; total: number }
+
+export function sectionDone(
+  sectionId: SectionId,
+  day: LogDay,
+  levels: Record<string, number>,
+  last: Record<string, LastSet>,
+  legacy: Record<string, LastLoad>,
+): Progress {
+  const section = PREHAB_SECTIONS.find((s) => s.id === sectionId);
+  if (!section) return { done: 0, total: 0 };
+  const done = section.exercises.filter((d) => {
+    const level = d.levels ? clampLevel(levels[d.id] ?? 1, d.levels.length) : null;
+    const ex = activeExercise(d, level ?? 1);
+    const id = logId(d.id, level);
+    return isLogDone(ex, rowsFor(ex, id, day.exercises[id], last, legacy));
+  }).length;
+  return { done, total: section.exercises.length };
+}
+
+/** Subscap Rehab, out of 7. */
+export function mainProgress(day: LogDay, levels: Record<string, number>, last: Record<string, LastSet>, legacy: Record<string, LastLoad>): Progress {
+  return sectionDone("shoulderrehab", day, levels, last, legacy);
+}
+
+/** The existing daily row: the three old columns; done/total = Subscap Rehab. */
+export function dayRowPayload(day: LogDay, levels: Record<string, number>, last: Record<string, LastSet>, legacy: Record<string, LastLoad>): PrehabCompleteRequest {
+  const main = mainProgress(day, levels, last, legacy);
+  const sections = Object.fromEntries(
+    (["shoulders", "lowerback", "proprioception"] as SectionId[]).map((s) => [s, sectionDone(s, day, levels, last, legacy)]),
+  );
+  return { date: day.date, done: main.done, total: main.total, sections, notes: day.notes, detail: { shoulderrehab: main, weights: {} } };
+}
