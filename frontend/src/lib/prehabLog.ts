@@ -7,8 +7,12 @@ import { activeExercise, clampLevel, LastLoad } from "./prehabSession";
 export type Side = "R" | "L" | "";
 export type Effort = "easy" | "right" | "hard";
 
-/** Only for rows the user touched. `amount` = reps or seconds as typed. */
-export interface SetEntry { done: boolean; amount: string; weight: string }
+/**
+ * Only for rows the user touched. `amount` = reps or seconds as typed; "" = not typed, so the row
+ * shows its prefill. `frozen` = set by a tick: while ticked, the row shows exactly what's stored,
+ * even "" (a set ticked with no weight stays blank when history arrives later).
+ */
+export interface SetEntry { done: boolean; amount: string; weight: string; frozen?: boolean }
 export interface ExerciseDay { effort?: Effort; sets: Record<string, SetEntry> }
 export interface LogDay { date: string; exercises: Record<string, ExerciseDay>; notes: string }
 
@@ -94,16 +98,17 @@ export function rowsFor(
     for (let set = 1; set <= ex.sets; set++) {
       const key = rowKey(side, set);
       const typed = day?.sets[key];
+      const pinned = typed?.done === true && typed.frozen === true; // a ticked set shows what it froze, blanks included
       const l = lastWeightFor(last, id, side, set);
       let weight = "";
       if (loaded) {
-        if (typed && typed.weight !== "") weight = typed.weight;
+        if (pinned || (typed && typed.weight !== "")) weight = typed.weight;
         else if (l && l.weight !== "") weight = l.weight;
         else if ((side === "R" || side === "") && legacy[plainId]?.weight) weight = legacy[plainId].weight;
         else weight = above;
       }
       above = weight;
-      const amount = measure === "none" ? "" : typed && typed.amount !== "" ? typed.amount : ex.target != null ? String(ex.target) : "";
+      const amount = measure === "none" ? "" : pinned || (typed && typed.amount !== "") ? typed.amount : ex.target != null ? String(ex.target) : "";
       rows.push({ key, side, set, last: lastText(last[`${id}|${side}:${set}`], measure === "seconds"), weight, amount, done: typed?.done ?? false });
     }
   }
@@ -194,6 +199,6 @@ export function tickSet(day: ExerciseDay | undefined, rows: RowView[], key: stri
   const cur = base.sets[key];
   const next: SetEntry = cur?.done
     ? { ...cur, done: false }
-    : { done: true, amount: row.amount, weight: row.weight };
+    : { done: true, amount: row.amount, weight: row.weight, frozen: true };
   return { ...base, sets: { ...base.sets, [key]: next } };
 }

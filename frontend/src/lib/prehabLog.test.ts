@@ -155,8 +155,38 @@ describe("done and payload", () => {
     let day: ExerciseDay | undefined = mk({ "R:1": { done: false, amount: "", weight: "4" } });
     day = tickSet(day, rowsFor(ex, ex.id, day, {}, {}), "R:1");
     day = tickSet(day, rowsFor(ex, ex.id, day, {}, {}), "R:1");
-    expect(day.sets["R:1"]).toEqual({ done: false, amount: "10", weight: "4" });
+    expect(day.sets["R:1"]).toEqual({ done: false, amount: "10", weight: "4", frozen: true });
     expect(exercisePayload(today, ex, ex.id, ex.name, day, rowsFor(ex, ex.id, day, {}, {})).sets).toEqual([]);
+  });
+
+  it("a blank tick stays blank when history arrives later", () => {
+    const prone = def("sr-prone-ha");
+    // Ticked before history loaded: nothing to prefill, so the row showed (and froze) a blank weight.
+    const day = tickSet(undefined, rowsFor(prone, prone.id, undefined, {}, {}), ":1");
+    expect(day.sets[":1"]).toEqual({ done: true, amount: "10", weight: "", frozen: true });
+    // History arrives: last time and the old daily-row load both have a weight now.
+    const last = { [`${prone.id}|:1`]: L("2.5", "8") };
+    const legacy = { [prone.id]: { weight: "3", date: "2026-12-01" } };
+    const rows = rowsFor(prone, prone.id, day, last, legacy);
+    expect(rows[0]).toMatchObject({ done: true, weight: "", amount: "10" });
+    expect(rows[1].weight).toBe("2.5"); // unticked rows still take the prefill
+    expect(exercisePayload(today, prone, prone.id, prone.name, day, rows).sets).toEqual([
+      { side: "", set: 1, reps: 10, seconds: null, weight: "", unit: "kg" },
+    ]);
+    // Typing on the frozen ticked row still stores what was typed.
+    const typed: ExerciseDay = { ...day, sets: { ...day.sets, ":1": { ...day.sets[":1"], weight: "5" } } };
+    expect(rowsFor(prone, prone.id, typed, last, legacy)[0].weight).toBe("5");
+  });
+
+  it("a frozen tick keeps its amount even if the target changes", () => {
+    const pack = activeExercise(def("closed-chain-progression"), 1); // a build-to level: no target
+    const id = logId("closed-chain-progression", 1);
+    const day = tickSet(undefined, rowsFor(pack, id, undefined, {}, {}), ":1");
+    expect(day.sets[":1"]).toMatchObject({ done: true, amount: "", frozen: true });
+    expect(rowsFor({ ...pack, target: 30 }, id, day, {}, {})[0].amount).toBe("");
+    const sr = def("sr-prone-ha");
+    const d2 = tickSet(undefined, rowsFor(sr, sr.id, undefined, {}, {}), ":1");
+    expect(rowsFor({ ...sr, target: 12 }, sr.id, d2, {}, {})[0].amount).toBe("10");
   });
 
   it("carries effort", () => {
