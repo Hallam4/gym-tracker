@@ -105,12 +105,18 @@ def get_prehab_sessions(limit: int = 30) -> list[PrehabSession]:
 
 
 def save_prehab_session(req: PrehabCompleteRequest) -> None:
-    """Overwrite today's row if present, else append. Dedup is by date."""
+    """Overwrite today's row if present, else append. Dedup is by date.
+
+    Both writes are RAW (append_rows always is): USER_ENTERED would read "3/7" as a date and
+    notes starting "=" as a formula, and could retype the Date cell so find_row_index misses it.
+    """
     _ensure_prehab_tab()
     rows = sheets_client.fetch_tab(PREHAB_TAB)
     row = prehab_row(req)
     i = find_row_index(rows, req.date)
     if i is not None:
-        sheets_client.write_cells(PREHAB_TAB, [{"row": i, "col": c, "value": v} for c, v in enumerate(row)])
+        sheets_client.write_cells(
+            PREHAB_TAB, [{"row": i, "col": c, "value": v} for c, v in enumerate(row)], value_input_option="RAW",
+        )
     else:
         sheets_client.append_rows(PREHAB_TAB, [row])

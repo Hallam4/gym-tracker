@@ -83,10 +83,21 @@ def test_save_prehab_session_overwrites_existing_date(monkeypatch):
     writes = []
     monkeypatch.setattr(prehab.sheets_client, "fetch_tab", lambda tab: rows)
     monkeypatch.setattr(prehab.sheets_client, "append_rows", lambda tab, r: (_ for _ in ()).throw(AssertionError("must not append")))
-    monkeypatch.setattr(prehab.sheets_client, "write_cells", lambda tab, u: writes.extend(u))
+    monkeypatch.setattr(prehab.sheets_client, "write_cells", lambda tab, u, **kw: writes.extend(u))
     prehab.save_prehab_session(_req(date="2026-06-29"))
     assert {w["row"] for w in writes} == {1}
     assert [w["value"] for w in writes] == ["2026-06-29", "4/4", "3/3", "1/1", "8/8", "", ""]
+
+
+def test_save_prehab_session_overwrite_is_raw(monkeypatch):
+    # USER_ENTERED would read "3/7" as a date, "=..." notes as a formula, and could retype the Date cell.
+    rows = [prehab.PREHAB_HEADER, ["2026-06-29", "1/4", "0/0", "0/0", "1/8"]]
+    calls = []
+    monkeypatch.setattr(prehab.sheets_client, "fetch_tab", lambda tab: rows)
+    monkeypatch.setattr(prehab.sheets_client, "append_rows", lambda tab, r: (_ for _ in ()).throw(AssertionError("must not append")))
+    monkeypatch.setattr(prehab.sheets_client, "write_cells", lambda tab, u, **kw: calls.append(kw))
+    prehab.save_prehab_session(_req(date="2026-06-29", notes="=1+1"))
+    assert calls == [{"value_input_option": "RAW"}]
 
 
 def test_get_prehab_history_endpoint(monkeypatch):
