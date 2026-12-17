@@ -88,34 +88,46 @@ export interface StreakResponse {
   streaks: StreakData;
 }
 
+/**
+ * Longest a request may take, body included. Longer than Render's ~60 s cold start; a stalled
+ * connection then fails instead of hanging, so the Prehab queue's in-flight job is retried.
+ */
+export const REQUEST_TIMEOUT_MS = 90_000;
+
+async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${BASE}${url}`, { ...init, signal: ctrl.signal });
+    if (!res.ok) throw new Error(`API error: ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchJSON<T>(url: string): Promise<T> {
-  const res = await fetch(`${BASE}${url}`);
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
-  return res.json();
+  return request<T>(url);
 }
 
 async function postJSON<T>(url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (API_KEY) headers["X-API-Key"] = API_KEY;
-  const res = await fetch(`${BASE}${url}`, {
+  return request<T>(url, {
     method: "POST",
     headers,
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
-  return res.json();
 }
 
 async function putJSON<T>(url: string, body: unknown): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (API_KEY) headers["X-API-Key"] = API_KEY;
-  const res = await fetch(`${BASE}${url}`, {
+  return request<T>(url, {
     method: "PUT",
     headers,
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
-  return res.json();
 }
 
 export interface CompletedExercise {
