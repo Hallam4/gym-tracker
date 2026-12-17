@@ -9,6 +9,7 @@ import SessionTimer from "./SessionTimer";
 import SaveStatus from "./SaveStatus";
 import PrehabLogCard from "./PrehabLogCard";
 import PrehabSection from "./PrehabSection";
+import PhysioView from "./PhysioView";
 import Toast from "./Toast";
 
 const TIMER_KEY = "gym-prehab-v2-timer";
@@ -26,6 +27,7 @@ export default function PrehabTab() {
   const [otherOpen, setOtherOpen] = useState(false);
   const [open, setOpen] = useState<Partial<Record<SectionId, boolean>>>({});
   const [toast, setToast] = useState<string | null>(null);
+  const [showAdham, setShowAdham] = useState(false);
   const dismissToast = useCallback(() => setToast(null), []);
 
   const { day } = log;
@@ -154,6 +156,13 @@ export default function PrehabTab() {
       >
         Finish session
       </button>
+      <button
+        onClick={() => setShowAdham(true)}
+        className="w-full mt-3 py-3 rounded-2xl font-semibold text-base touch-target transition-all duration-200 active:scale-[0.98] bg-gray-800 text-gray-100 ring-1 ring-gray-600 hover:brightness-110"
+      >
+        Show Adham
+      </button>
+      {showAdham && <PhysioView onClose={() => setShowAdham(false)} />}
 
       {/* Recent log */}
       {recent.length > 0 && (
