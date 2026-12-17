@@ -32,6 +32,24 @@ export function ensureDay(day: LogDay, today: string): LogDay {
   return day.date === today ? day : { date: today, exercises: {}, notes: "" };
 }
 
+// Every log id (each ladder level is its own) to its active exercise and the name saved with its sets.
+const BY_LOG_ID = new Map<string, { ex: PrehabExercise; name: string }>();
+for (const def of PREHAB_SECTIONS.flatMap((s) => s.exercises)) {
+  if (!def.levels) {
+    BY_LOG_ID.set(def.id, { ex: def, name: def.name });
+    continue;
+  }
+  for (let n = 1; n <= def.levels.length; n++) {
+    const ex = activeExercise(def, n);
+    BY_LOG_ID.set(logId(def.id, n), { ex, name: `${def.name} · ${ex.name}` });
+  }
+}
+
+/** The active exercise a log id stands for (a ladder level resolved), and the name saved with its sets. */
+export function logExercise(id: string): { ex: PrehabExercise; name: string } | undefined {
+  return BY_LOG_ID.get(id);
+}
+
 type Active = Pick<PrehabExercise, "perSide">;
 export function sidesOf(ex: Active): Side[] { return ex.perSide ? ["R", "L"] : [""]; }
 export function countedSide(ex: Active): Side { return ex.perSide ? "R" : ""; }

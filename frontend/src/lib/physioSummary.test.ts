@@ -68,11 +68,39 @@ describe("legacy lines say reps not recorded and show only the saved weight", ()
 });
 
 describe("weight text", () => {
-  it("same, mixed, band, blank", () => {
+  it("same, mixed, band, bodyweight", () => {
     expect(weightText(["2.5", "2.5", "2.5"], "kg")).toBe("2.5 kg");
     expect(weightText(["2.5", "2.5", "2.0"], "kg")).toBe("2.5 2.5 2.0 kg");
     expect(weightText(["3", "3"], "band steps")).toBe("3 band steps");
-    expect(weightText(["", ""], "kg")).toBe("");
+    expect(weightText(["", ""], "")).toBe("");
+  });
+  it("a blank weight shows as - and the text goes per set", () => {
+    expect(weightText(["2.5", "", "2.5"], "kg")).toBe("2.5 - 2.5 kg");
+    expect(weightText(["", "", ""], "kg")).toBe("- - - kg");
+  });
+  it("a set with no weight or amount keeps its place in the line", () => {
+    const rows = [
+      row({ set: 1 }),
+      row({ set: 2, weight: "", reps: null }),
+      row({ set: 3, reps: 8 }),
+    ];
+    const l = buildPhysioSummary(rows, [], "2026-12-01", "2026-12-17").rehab.find((b) => b.id === "sr-prone-ha")!.lines[0];
+    expect(l.sides).toEqual([{ side: "", weightText: "2.5 - 2.5 kg", amounts: ["10", "-", "8"] }]);
+  });
+  it("a loaded set ticked with no weight says so", () => {
+    const rows = [1, 2].map((set) => row({ set, weight: "" }));
+    const l = buildPhysioSummary(rows, [], "2026-12-01", "2026-12-17").rehab.find((b) => b.id === "sr-prone-ha")!.lines[0];
+    expect(l.sides[0]).toEqual({ side: "", weightText: "- - kg", amounts: ["10", "10"] });
+  });
+  it("a tick-only exercise has no amounts, a bodyweight hold no weight", () => {
+    const rows = [
+      row({ exercise_id: "shoulder-rotation-assessment.L1", exercise: "Rotation check", reps: null, seconds: null, weight: "", unit: "" }),
+      row({ exercise_id: "deep-squat-hold", exercise: "Deep Squat Hold", reps: null, seconds: 60, weight: "", unit: "", set: 1 }),
+      row({ exercise_id: "deep-squat-hold", exercise: "Deep Squat Hold", reps: null, seconds: null, weight: "", unit: "", set: 2 }),
+    ];
+    const o = buildPhysioSummary(rows, [], "2026-12-01", "2026-12-17").other;
+    expect(o.find((b) => b.id === "shoulder-rotation-assessment.L1")!.lines[0].sides).toEqual([{ side: "", weightText: "", amounts: [] }]);
+    expect(o.find((b) => b.id === "deep-squat-hold")!.lines[0].sides).toEqual([{ side: "", weightText: "", amounts: ["60s", "-"] }]);
   });
   it("effort wording", () => {
     expect([effortText("easy"), effortText("right"), effortText("hard"), effortText("")]).toEqual(["easy", "about right", "too hard", ""]);

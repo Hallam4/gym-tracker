@@ -1,7 +1,7 @@
-import { PREHAB_SECTIONS, PrehabExercise } from "../data/prehabData";
+import { PREHAB_SECTIONS, PrehabExercise, measureOf } from "../data/prehabData";
 import type { PrehabSetRow } from "../api/gym";
 import { LogEntry, weekStartMonday } from "./prehabSession";
-import { Side, countedSide, localDateStr } from "./prehabLog";
+import { Side, countedSide, localDateStr, logExercise } from "./prehabLog";
 
 // Pure "For Adham" summary: what was done over a date range. No React, no DOM, no network.
 // Dates are plain YYYY-MM-DD strings, compared lexically.
@@ -78,11 +78,15 @@ export interface PhysioSummary {
   notes: { date: string; text: string }[];
 }
 
-/** Same weight on every set gives "2.5 kg", else "2.5 2.5 2.0 kg"; blank gives "". */
+/**
+ * Same weight on every set gives "2.5 kg", else per set: "2.5 2.5 2.0 kg". A set with no weight shows
+ * as "-" in place ("2.5 - 2.5 kg"), so every number stays with its own set. No unit = a bodyweight
+ * exercise (only loaded sets carry a unit): no weight text at all.
+ */
 export function weightText(weights: string[], unit: string): string {
-  const w = weights.filter((x) => x !== "");
-  if (w.length === 0) return "";
-  const body = w.every((x) => x === w[0]) ? w[0] : w.join(" ");
+  if (!unit && weights.every((x) => x === "")) return "";
+  const blank = weights.some((x) => x === "");
+  const body = !blank && weights.every((x) => x === weights[0]) ? weights[0] : weights.map((x) => x || "-").join(" ");
   return unit ? `${body} ${unit}` : body;
 }
 
@@ -92,16 +96,19 @@ export function effortText(effort: string): string {
 
 const SIDE_ORDER: Side[] = ["R", "L", ""];
 
+/** One entry per set ("-" for a set saved with no amount); none for a tick-only exercise. */
+function amountsFor(rs: PrehabSetRow[]): string[] {
+  const ex = logExercise(rs[0]?.exercise_id ?? "")?.ex;
+  if (ex && measureOf(ex) === "none") return [];
+  return rs.map((r) => (r.reps != null ? String(r.reps) : r.seconds != null ? `${r.seconds}s` : "-"));
+}
+
 function lineFor(date: string, rows: PrehabSetRow[]): SummaryLine {
   const sides = SIDE_ORDER.map((side) => {
     const rs = rows.filter((r) => r.side === side).sort((a, b) => a.set - b.set);
     if (rs.length === 0) return null;
-    const unit = rs.find((r) => r.weight !== "")?.unit ?? "";
-    return {
-      side,
-      weightText: weightText(rs.map((r) => r.weight), unit),
-      amounts: rs.map((r) => (r.reps != null ? String(r.reps) : r.seconds != null ? `${r.seconds}s` : "")).filter((a) => a !== ""),
-    };
+    const unit = rs.find((r) => r.unit !== "")?.unit ?? "";
+    return { side, weightText: weightText(rs.map((r) => r.weight), unit), amounts: amountsFor(rs) };
   }).filter((s): s is NonNullable<typeof s> => s !== null);
   const newest = [...rows].filter((r) => r.effort !== "").sort((a, b) => (a.saved_at < b.saved_at ? 1 : -1))[0];
   return { date, legacy: false, sides, effort: effortText(newest?.effort ?? "") };
