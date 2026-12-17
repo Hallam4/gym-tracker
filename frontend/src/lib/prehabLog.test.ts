@@ -3,7 +3,7 @@ import { PREHAB_SECTIONS, PrehabExercise } from "../data/prehabData";
 import { activeExercise } from "./prehabSession";
 import {
   localDateStr, ensureDay, logId, sidesOf, countedSide, lastSets, rowsFor, isLogDone,
-  exercisePayload, mainProgress, sectionDone, dayRowPayload, LogDay, ExerciseDay, LastSet,
+  exercisePayload, tickSet, mainProgress, sectionDone, dayRowPayload, LogDay, ExerciseDay, LastSet,
 } from "./prehabLog";
 import type { PrehabSetRow } from "../api/gym";
 
@@ -51,10 +51,12 @@ describe("rowsFor", () => {
     // 2. last time same side and set
     expect(w(undefined, { [`${id}|R:2`]: L("3", "10"), [`${id}|R:3`]: L("4", "10") }).slice(0, 3)).toEqual(["4", "3", "4"]);
     // 3. same side, highest set when this set was not done last time
-    expect(w(undefined, { [`${id}|R:1`]: L("2", "10"), [`${id}|R:2`]: L("2.5", "10") })).toEqual(["2", "2.5", "2.5", "", "", ""]);
-    // 4. legacy load: R yes, L no
+    expect(w(undefined, { [`${id}|R:1`]: L("2", "10"), [`${id}|R:2`]: L("2.5", "10") })).toEqual(["2", "2.5", "2.5", "2.5", "2.5", "2.5"]);
+    // 4. legacy load: R directly; L only via the set above
     const legacy = { [id]: { weight: "6", date: "2026-12-01" } };
-    expect(w(undefined, {}, legacy)).toEqual(["6", "6", "6", "", "", ""]);
+    expect(w(undefined, {}, legacy)).toEqual(["6", "6", "6", "6", "6", "6"]);
+    // 4b. exact entry with a blank weight falls through to the highest set with one
+    expect(w(undefined, { [`${id}|R:1`]: L("", "10"), [`${id}|R:2`]: L("3", "10"), [`${id}|R:3`]: L("", "10") }).slice(0, 3)).toEqual(["3", "3", "3"]);
     // 5. set above, when nothing else exists (typed set 1 flows down)
     expect(w({ sets: { "L:1": { done: false, amount: "", weight: "7" } } }, {}).slice(3)).toEqual(["7", "7", "7"]);
     // 6. nothing
@@ -74,6 +76,12 @@ describe("rowsFor", () => {
     expect(rowsFor(ex, ex.id, { sets: { "R:1": { done: false, amount: "8", weight: "" } } }, {}, {})[0].amount).toBe("8");
   });
 
+  it("Left set 1 takes the Right carry but the legacy load is R only", () => {
+    const ex = def("sr-scaption");
+    const rows = rowsFor(ex, ex.id, { sets: { "R:3": { done: false, amount: "", weight: "4" } } }, {}, { [ex.id]: { weight: "6", date: "2026-12-01" } });
+    expect(rows.map((r) => r.weight)).toEqual(["4", "4", "4", "4", "4", "4"].map((v, i) => (i < 2 ? "6" : v)));
+  });
+
   it("none-measure rows have no amount", () => {
     const d = def("shoulder-rotation-assessment");
     const ex = activeExercise(d, 1);
@@ -85,6 +93,11 @@ describe("rowsFor", () => {
     const r = (last: Record<string, LastSet>) => rowsFor(ex, ex.id, undefined, last, {})[0].last;
     expect(r({ "sr-scaption|R:1": L("2.5", "10") })).toBe("2.5 x 10");
     expect(r({})).toBe("-");
+    // R:3 not done last time: last is "-" but the weight comes from the highest set done
+    const rows = rowsFor(ex, ex.id, undefined, { "sr-scaption|R:2": L("3", "9") }, {});
+    expect(rows[2].last).toBe("-");
+    expect(rows[2].weight).toBe("3");
+    expect(rows[1].last).toBe("3 x 9");
     const hold = def("split-squat-hold");
     expect(rowsFor(hold, hold.id, undefined, { [`${hold.id}|R:1`]: L("", "60") }, {})[0].last).toBe("60 s");
     expect(rowsFor(hold, hold.id, undefined, { [`${hold.id}|R:1`]: L("2.5", "60") }, {})[0].last).toBe("2.5 x 60 s");
@@ -127,6 +140,23 @@ describe("done and payload", () => {
     const s = exercisePayload(today, x, x.id, x.name, day, rows).sets[0];
     expect(s.weight).toBe("");
     expect(s.reps).toBeNull();
+  });
+
+  it("ticking freezes the shown values", () => {
+    let day: ExerciseDay | undefined = mk({ "R:1": { done: false, amount: "", weight: "4" } });
+    day = tickSet(day, rowsFor(ex, ex.id, day, {}, {}), "R:2"); // R:2 shows the set-above 4
+    day = { ...day, sets: { ...day.sets, "R:1": { done: false, amount: "", weight: "6" } } };
+    const rows = rowsFor(ex, ex.id, day, {}, {});
+    expect(rows[1].weight).toBe("4");
+    expect(exercisePayload(today, ex, ex.id, ex.name, day, rows).sets[0]).toMatchObject({ set: 2, weight: "4", reps: 10 });
+  });
+
+  it("unticking keeps the values but drops the set from the payload", () => {
+    let day: ExerciseDay | undefined = mk({ "R:1": { done: false, amount: "", weight: "4" } });
+    day = tickSet(day, rowsFor(ex, ex.id, day, {}, {}), "R:1");
+    day = tickSet(day, rowsFor(ex, ex.id, day, {}, {}), "R:1");
+    expect(day.sets["R:1"]).toEqual({ done: false, amount: "10", weight: "4" });
+    expect(exercisePayload(today, ex, ex.id, ex.name, day, rowsFor(ex, ex.id, day, {}, {})).sets).toEqual([]);
   });
 
   it("carries effort", () => {

@@ -62,15 +62,15 @@ function lastText(l: LastSet | undefined, seconds: boolean): string {
   return l.weight !== "" ? l.weight : amt !== "" ? amt : "-";
 }
 
-/** Last time this exercise and side: the same set if it was done, else the highest set done. */
-function lastFor(last: Record<string, LastSet>, id: string, side: Side, set: number): LastSet | undefined {
+/** Weight from last time: this exact set if it had a weight, else the highest set of that side that had one. */
+function lastWeightFor(last: Record<string, LastSet>, id: string, side: Side, set: number): LastSet | undefined {
   const exact = last[`${id}|${side}:${set}`];
-  if (exact) return exact;
+  if (exact && exact.weight !== "") return exact;
   const prefix = `${id}|${side}:`;
   let best = -1;
   let found: LastSet | undefined;
   for (const [k, v] of Object.entries(last)) {
-    if (!k.startsWith(prefix)) continue;
+    if (!k.startsWith(prefix) || v.weight === "") continue;
     const n = Number(k.slice(prefix.length));
     if (Number.isInteger(n) && n > best) { best = n; found = v; }
   }
@@ -89,12 +89,12 @@ export function rowsFor(
   const loaded = ex.kind === "loaded";
   const plainId = id.replace(/\.L\d+$/, "");
   const rows: RowView[] = [];
+  let above = ""; // carries across sides: Left set 1 sits under Right's last set
   for (const side of sidesOf(ex)) {
-    let above = "";
     for (let set = 1; set <= ex.sets; set++) {
       const key = rowKey(side, set);
       const typed = day?.sets[key];
-      const l = lastFor(last, id, side, set);
+      const l = lastWeightFor(last, id, side, set);
       let weight = "";
       if (loaded) {
         if (typed && typed.weight !== "") weight = typed.weight;
@@ -104,7 +104,7 @@ export function rowsFor(
       }
       above = weight;
       const amount = measure === "none" ? "" : typed && typed.amount !== "" ? typed.amount : ex.target != null ? String(ex.target) : "";
-      rows.push({ key, side, set, last: lastText(l, measure === "seconds"), weight, amount, done: typed?.done ?? false });
+      rows.push({ key, side, set, last: lastText(last[`${id}|${side}:${set}`], measure === "seconds"), weight, amount, done: typed?.done ?? false });
     }
   }
   return rows;
@@ -180,4 +180,20 @@ export function dayRowPayload(day: LogDay, levels: Record<string, number>, last:
     (["shoulders", "lowerback", "proprioception"] as SectionId[]).map((s) => [s, sectionDone(s, day, levels, last, legacy)]),
   );
   return { date: day.date, done: main.done, total: main.total, sections, notes: day.notes, detail: { shoulderrehab: main, weights: {} } };
+}
+
+/**
+ * Toggle a set. Ticking freezes the values the row shows right now into the
+ * entry, so later edits above or late-arriving history never change a ticked
+ * set. Unticking keeps the stored values.
+ */
+export function tickSet(day: ExerciseDay | undefined, rows: RowView[], key: string): ExerciseDay {
+  const base: ExerciseDay = day ?? { sets: {} };
+  const row = rows.find((r) => r.key === key);
+  if (!row) return base;
+  const cur = base.sets[key];
+  const next: SetEntry = cur?.done
+    ? { ...cur, done: false }
+    : { done: true, amount: row.amount, weight: row.weight };
+  return { ...base, sets: { ...base.sets, [key]: next } };
 }
