@@ -106,10 +106,12 @@ def save_exercise_log(log: PrehabExerciseLog, now: datetime | None = None) -> No
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
     new_rows = rows_for_exercise(log, stamp)
     with _save_lock:
+        # Row indices drive destructive writes: never plan from a cached read.
+        sheets_client.invalidate(SETS_TAB)
         sheets_client.ensure_tab(SETS_TAB, SETS_HEADER)
         existing = sheets_client.fetch_tab(SETS_TAB)
         plan = plan_exercise_replace(existing, log.date, log.exercise_id, new_rows)
-        sheets_client.write_cells(SETS_TAB, plan.updates)
+        sheets_client.write_cells(SETS_TAB, plan.updates, value_input_option="RAW")
         sheets_client.delete_rows(SETS_TAB, plan.deletes)
         if plan.appends:
             sheets_client.append_rows(SETS_TAB, plan.appends)

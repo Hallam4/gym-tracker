@@ -63,7 +63,7 @@ def fetch_tab(tab_name: str) -> list[list[str]]:
     return rows
 
 
-def write_cells(tab_name: str, updates: list[dict]):
+def write_cells(tab_name: str, updates: list[dict], value_input_option: str = "USER_ENTERED"):
     """Write values to specific cells. Each update: {row, col, value}."""
     if not updates:
         return
@@ -82,7 +82,7 @@ def write_cells(tab_name: str, updates: list[dict]):
 
     service.spreadsheets().values().batchUpdate(
         spreadsheetId=SPREADSHEET_ID,
-        body={"valueInputOption": "USER_ENTERED", "data": data},
+        body={"valueInputOption": value_input_option, "data": data},
     ).execute()
 
     _cache.pop(tab_name, None)
@@ -179,6 +179,11 @@ STRUCTURE_TAB = "Structure"
 def update_structure_cells(updates: list[dict]):
     """Write weight/target back to Structure tab after double-progression."""
     write_cells(STRUCTURE_TAB, updates)
+
+
+def invalidate(tab_name: str) -> None:
+    """Drop one tab from the read cache."""
+    _cache.pop(tab_name, None)
 
 
 def invalidate_cache():

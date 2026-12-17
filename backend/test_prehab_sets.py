@@ -144,9 +144,10 @@ def test_delete_requests_descending():
 def _patch_sheets(monkeypatch, fetch_rows):
     calls = []
     sc = prehab_sets.sheets_client
+    monkeypatch.setattr(sc, "invalidate", lambda tab: calls.append(("invalidate", tab)))
     monkeypatch.setattr(sc, "ensure_tab", lambda tab, header: calls.append(("ensure_tab", tab, header)))
     monkeypatch.setattr(sc, "fetch_tab", lambda tab: calls.append(("fetch_tab", tab)) or fetch_rows)
-    monkeypatch.setattr(sc, "write_cells", lambda tab, ups: calls.append(("write_cells", tab, ups)))
+    monkeypatch.setattr(sc, "write_cells", lambda tab, ups, **kw: calls.append(("write_cells", tab, ups, kw)))
     monkeypatch.setattr(sc, "delete_rows", lambda tab, idx: calls.append(("delete_rows", tab, idx)))
     monkeypatch.setattr(sc, "append_rows", lambda tab, rows: calls.append(("append_rows", tab, rows)))
     return calls
@@ -156,18 +157,20 @@ def test_save_exercise_log_order_of_calls(monkeypatch):
     existing = [prehab_sets.SETS_HEADER] + _rows(2)
     calls = _patch_sheets(monkeypatch, existing)
     prehab_sets.save_exercise_log(_log([PrehabSetIn(set=1, reps=10)]))
-    assert [c[0] for c in calls] == ["ensure_tab", "fetch_tab", "write_cells", "delete_rows"]
-    assert calls[0][1:] == (prehab_sets.SETS_TAB, prehab_sets.SETS_HEADER)
-    assert len(calls[2][2]) == 11
-    assert calls[3][2] == [2]
+    assert [c[0] for c in calls] == ["invalidate", "ensure_tab", "fetch_tab", "write_cells", "delete_rows"]
+    assert calls[0] == ("invalidate", prehab_sets.SETS_TAB)
+    assert calls[1][1:] == (prehab_sets.SETS_TAB, prehab_sets.SETS_HEADER)
+    assert len(calls[3][2]) == 11
+    assert calls[3][3] == {"value_input_option": "RAW"}
+    assert calls[4][2] == [2]
 
 
 def test_save_exercise_log_appends_when_new(monkeypatch):
     calls = _patch_sheets(monkeypatch, [prehab_sets.SETS_HEADER])
     prehab_sets.save_exercise_log(_log([PrehabSetIn(set=1, reps=10)]))
-    assert [c[0] for c in calls] == ["ensure_tab", "fetch_tab", "write_cells", "delete_rows", "append_rows"]
-    assert calls[2][2] == [] and calls[3][2] == []  # empty: real helpers no-op
-    assert len(calls[4][2]) == 1
+    assert [c[0] for c in calls] == ["invalidate", "ensure_tab", "fetch_tab", "write_cells", "delete_rows", "append_rows"]
+    assert calls[3][2] == [] and calls[4][2] == []  # empty: real helpers no-op
+    assert len(calls[5][2]) == 1
 
 
 def test_save_exercise_log_stamps_saved_at(monkeypatch):
@@ -245,3 +248,38 @@ def test_put_prehab_sets_requires_key(monkeypatch):
         "date": DATE, "exercise_id": EX, "exercise": "Scaption", "sets": [],
     })
     assert res.status_code == 401
+
+
+def test_invalidate_drops_cache_entry():
+    sheets_client._cache["Prehab Sets"] = (0.0, [["stale"]])
+    sheets_client._cache["Other"] = (0.0, [])
+    sheets_client.invalidate("Prehab Sets")
+    assert "Prehab Sets" not in sheets_client._cache and "Other" in sheets_client._cache
+    sheets_client._cache.pop("Other")
+
+
+def test_write_cells_default_is_user_entered_and_overridable(monkeypatch):
+    bodies = []
+
+    class _Req:
+        def execute(self):
+            return {}
+
+    class _Values:
+        def batchUpdate(self, spreadsheetId, body):
+            bodies.append(body)
+            return _Req()
+
+    class _Sheets:
+        def values(self):
+            return _Values()
+
+    class _Svc:
+        def spreadsheets(self):
+            return _Sheets()
+
+    monkeypatch.setattr(sheets_client, "_get_service", lambda: _Svc())
+    ups = [{"row": 1, "col": 0, "value": "x"}]
+    sheets_client.write_cells("T", ups)
+    sheets_client.write_cells("T", ups, value_input_option="RAW")
+    assert [b["valueInputOption"] for b in bodies] == ["USER_ENTERED", "RAW"]
