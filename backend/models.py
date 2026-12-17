@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
 class Exercise(BaseModel):
@@ -189,3 +191,38 @@ class PrehabSession(BaseModel):
 
 class PrehabHistoryResponse(BaseModel):
     sessions: list[PrehabSession]
+
+
+class PrehabSetIn(BaseModel):
+    side: Literal["R", "L", ""] = ""
+    set: int = Field(ge=1)
+    reps: int | None = None
+    seconds: int | None = None
+    weight: str = ""
+    unit: Literal["kg", "band steps", ""] = ""
+
+
+class PrehabExerciseLog(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    exercise_id: str = Field(min_length=1)
+    exercise: str
+    effort: Literal["easy", "right", "hard", ""] = ""
+    sets: list[PrehabSetIn] = []
+
+
+class PrehabSetRow(BaseModel):
+    date: str
+    exercise_id: str
+    exercise: str
+    side: str
+    set: int
+    reps: int | None
+    seconds: int | None
+    weight: str
+    unit: str
+    effort: str
+    saved_at: str
+
+
+class PrehabSetsResponse(BaseModel):
+    sets: list[PrehabSetRow]
