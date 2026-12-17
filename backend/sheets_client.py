@@ -101,6 +101,78 @@ def append_rows(tab_name: str, rows: list[list[str]]):
     _cache.pop(tab_name, None)
 
 
+_sheet_ids: dict[str, int] = {}
+
+
+def _refresh_sheet_ids() -> None:
+    service = _get_service()
+    meta = (
+        service.spreadsheets()
+        .get(spreadsheetId=SPREADSHEET_ID, fields="sheets.properties(sheetId,title)")
+        .execute()
+    )
+    _sheet_ids.clear()
+    for sheet in meta.get("sheets", []):
+        props = sheet["properties"]
+        _sheet_ids[props["title"]] = props["sheetId"]
+
+
+def sheet_id(tab_name: str) -> int | None:
+    """Numeric sheetId for a tab, or None if it does not exist (one refresh on a miss)."""
+    if tab_name not in _sheet_ids:
+        _refresh_sheet_ids()
+    return _sheet_ids.get(tab_name)
+
+
+def ensure_tab(tab_name: str, header: list[str]) -> None:
+    """Create the tab if missing, then write the header if the tab has no rows."""
+    if sheet_id(tab_name) is None:
+        service = _get_service()
+        result = (
+            service.spreadsheets()
+            .batchUpdate(
+                spreadsheetId=SPREADSHEET_ID,
+                body={"requests": [{"addSheet": {"properties": {"title": tab_name}}}]},
+            )
+            .execute()
+        )
+        _sheet_ids[tab_name] = result["replies"][0]["addSheet"]["properties"]["sheetId"]
+    if not fetch_tab(tab_name):
+        append_rows(tab_name, [header])
+
+
+def delete_requests(sheet_id: int, indices: list[int]) -> list[dict]:
+    """deleteDimension requests, highest index first so earlier deletes don't shift later ones."""
+    return [
+        {
+            "deleteDimension": {
+                "range": {
+                    "sheetId": sheet_id,
+                    "dimension": "ROWS",
+                    "startIndex": i,
+                    "endIndex": i + 1,
+                }
+            }
+        }
+        for i in sorted(indices, reverse=True)
+    ]
+
+
+def delete_rows(tab_name: str, indices: list[int]) -> None:
+    """Delete rows by 0-based sheet row index."""
+    if not indices:
+        return
+    tab_id = sheet_id(tab_name)
+    if tab_id is None:
+        raise RuntimeError(f"Tab not found: {tab_name}")
+    service = _get_service()
+    service.spreadsheets().batchUpdate(
+        spreadsheetId=SPREADSHEET_ID,
+        body={"requests": delete_requests(tab_id, indices)},
+    ).execute()
+    _cache.pop(tab_name, None)
+
+
 STRUCTURE_TAB = "Structure"
 
 

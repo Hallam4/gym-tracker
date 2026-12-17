@@ -4,8 +4,11 @@ Pure row build/parse helpers and the replace planner. No Google Sheets I/O here.
 A row is: Date | Exercise ID | Exercise | Side | Set | Reps | Seconds | Weight |
 Unit | Effort | Saved at. Saving an exercise replaces all rows for (date, exercise).
 """
+import threading
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
+import sheets_client
 from models import PrehabExerciseLog, PrehabSetRow
 
 SETS_TAB = "Prehab Sets"
@@ -93,3 +96,35 @@ def plan_exercise_replace(
     plan.appends = [list(r) for r in new_rows[len(matches):]]
     plan.deletes = matches[len(new_rows):]
     return plan
+
+
+_save_lock = threading.Lock()
+
+
+def save_exercise_log(log: PrehabExerciseLog, now: datetime | None = None) -> None:
+    """Replace every row for (date, exercise) in the Prehab Sets tab with the log's sets."""
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    new_rows = rows_for_exercise(log, stamp)
+    with _save_lock:
+        sheets_client.ensure_tab(SETS_TAB, SETS_HEADER)
+        existing = sheets_client.fetch_tab(SETS_TAB)
+        plan = plan_exercise_replace(existing, log.date, log.exercise_id, new_rows)
+        sheets_client.write_cells(SETS_TAB, plan.updates)
+        sheets_client.delete_rows(SETS_TAB, plan.deletes)
+        if plan.appends:
+            sheets_client.append_rows(SETS_TAB, plan.appends)
+
+
+def get_sets(date_from: str | None, date_to: str | None) -> list[PrehabSetRow]:
+    """Logged sets within the inclusive date range. Errors propagate on purpose."""
+    if sheets_client.sheet_id(SETS_TAB) is None:
+        return []
+    rows = (parse_set_row(r) for r in sheets_client.fetch_tab(SETS_TAB))
+    out = [
+        r for r in rows
+        if r is not None
+        and (date_from is None or r.date >= date_from)
+        and (date_to is None or r.date <= date_to)
+    ]
+    out.sort(key=lambda r: (r.date, r.exercise_id, _SIDE_ORDER.get(r.side, 1), r.set))
+    return out

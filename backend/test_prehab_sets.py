@@ -125,3 +125,123 @@ def test_models_reject_bad_side_effort_date():
         _log([], effort="meh")
     with pytest.raises(ValidationError):
         _log([], date="17/12")
+
+
+# ---- Task 2: sheets helpers, save/get, endpoints ----
+from datetime import datetime, timezone
+
+import sheets_client
+
+
+def test_delete_requests_descending():
+    reqs = sheets_client.delete_requests(7, [3, 9, 5])
+    assert [r["deleteDimension"]["range"]["startIndex"] for r in reqs] == [9, 5, 3]
+    assert reqs[0]["deleteDimension"]["range"] == {
+        "sheetId": 7, "dimension": "ROWS", "startIndex": 9, "endIndex": 10,
+    }
+
+
+def _patch_sheets(monkeypatch, fetch_rows):
+    calls = []
+    sc = prehab_sets.sheets_client
+    monkeypatch.setattr(sc, "ensure_tab", lambda tab, header: calls.append(("ensure_tab", tab, header)))
+    monkeypatch.setattr(sc, "fetch_tab", lambda tab: calls.append(("fetch_tab", tab)) or fetch_rows)
+    monkeypatch.setattr(sc, "write_cells", lambda tab, ups: calls.append(("write_cells", tab, ups)))
+    monkeypatch.setattr(sc, "delete_rows", lambda tab, idx: calls.append(("delete_rows", tab, idx)))
+    monkeypatch.setattr(sc, "append_rows", lambda tab, rows: calls.append(("append_rows", tab, rows)))
+    return calls
+
+
+def test_save_exercise_log_order_of_calls(monkeypatch):
+    existing = [prehab_sets.SETS_HEADER] + _rows(2)
+    calls = _patch_sheets(monkeypatch, existing)
+    prehab_sets.save_exercise_log(_log([PrehabSetIn(set=1, reps=10)]))
+    assert [c[0] for c in calls] == ["ensure_tab", "fetch_tab", "write_cells", "delete_rows"]
+    assert calls[0][1:] == (prehab_sets.SETS_TAB, prehab_sets.SETS_HEADER)
+    assert len(calls[2][2]) == 11
+    assert calls[3][2] == [2]
+
+
+def test_save_exercise_log_appends_when_new(monkeypatch):
+    calls = _patch_sheets(monkeypatch, [prehab_sets.SETS_HEADER])
+    prehab_sets.save_exercise_log(_log([PrehabSetIn(set=1, reps=10)]))
+    assert [c[0] for c in calls] == ["ensure_tab", "fetch_tab", "write_cells", "delete_rows", "append_rows"]
+    assert calls[2][2] == [] and calls[3][2] == []  # empty: real helpers no-op
+    assert len(calls[4][2]) == 1
+
+
+def test_save_exercise_log_stamps_saved_at(monkeypatch):
+    calls = _patch_sheets(monkeypatch, [prehab_sets.SETS_HEADER])
+    now = datetime(2026, 12, 17, 9, 5, tzinfo=timezone.utc)
+    prehab_sets.save_exercise_log(_log([PrehabSetIn(set=1, reps=10)]), now=now)
+    assert calls[-1][2][0][10] == "2026-12-17T09:05:00Z"
+
+
+def test_get_sets_missing_tab_is_empty(monkeypatch):
+    sc = prehab_sets.sheets_client
+    monkeypatch.setattr(sc, "sheet_id", lambda tab: None)
+    monkeypatch.setattr(sc, "fetch_tab", lambda tab: pytest.fail("fetch_tab called"))
+    assert prehab_sets.get_sets(None, None) == []
+
+
+def test_get_sets_filters_inclusive_range_and_sorts(monkeypatch):
+    sc = prehab_sets.sheets_client
+    rows = [prehab_sets.SETS_HEADER]
+    rows += _rows(1, date="2026-12-15")
+    for d in ("2026-12-17", "2026-12-16"):
+        rows.append([d, EX, "Scaption", "L", "1", "10", "", "", "", "", "t"])
+        rows.append([d, EX, "Scaption", "R", "1", "10", "", "", "", "", "t"])
+    monkeypatch.setattr(sc, "sheet_id", lambda tab: 5)
+    monkeypatch.setattr(sc, "fetch_tab", lambda tab: rows)
+    got = prehab_sets.get_sets("2026-12-16", "2026-12-17")
+    assert [(r.date, r.side) for r in got] == [
+        ("2026-12-16", "R"), ("2026-12-16", "L"), ("2026-12-17", "R"), ("2026-12-17", "L"),
+    ]
+
+
+def test_put_prehab_sets_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+    captured = {}
+    monkeypatch.setattr(main.prehab_sets, "save_exercise_log", lambda log: captured.update(log=log))
+    main.app.dependency_overrides[main._require_api_key] = lambda: None
+    try:
+        res = TestClient(main.app).put("/api/prehab/sets", json={
+            "date": DATE, "exercise_id": EX, "exercise": "Scaption", "effort": "right",
+            "sets": [{"side": "R", "set": 1, "reps": 10}],
+        })
+        assert res.status_code == 200
+        assert res.json() == {"status": "ok"}
+        assert captured["log"].exercise_id == EX
+        assert captured["log"].sets[0].reps == 10
+    finally:
+        main.app.dependency_overrides.clear()
+
+
+def test_get_prehab_sets_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+    captured = {}
+
+    def fake(date_from, date_to):
+        captured.update(f=date_from, t=date_to)
+        return [prehab_sets.parse_set_row(_rows(1)[0])]
+
+    monkeypatch.setattr(main.prehab_sets, "get_sets", fake)
+    res = TestClient(main.app).get("/api/prehab/sets?from=2026-12-16&to=2026-12-17")
+    assert res.status_code == 200
+    assert captured == {"f": "2026-12-16", "t": "2026-12-17"}
+    assert res.json()["sets"][0]["exercise_id"] == EX
+    TestClient(main.app).get("/api/prehab/sets")
+    assert captured == {"f": None, "t": None}
+
+
+def test_put_prehab_sets_requires_key(monkeypatch):
+    from fastapi.testclient import TestClient
+    import main
+    monkeypatch.setattr(main, "GYM_API_KEY", "test-key")
+    monkeypatch.setattr(main.prehab_sets, "save_exercise_log", lambda log: pytest.fail("saved"))
+    res = TestClient(main.app).put("/api/prehab/sets", json={
+        "date": DATE, "exercise_id": EX, "exercise": "Scaption", "sets": [],
+    })
+    assert res.status_code == 401

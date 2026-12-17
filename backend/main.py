@@ -1,12 +1,13 @@
 import logging
 import os
-from fastapi import Depends, FastAPI, HTTPException, Header
+from fastapi import Depends, FastAPI, HTTPException, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 import sheets_client
 import parser
 import history
 import volume
 import prehab
+import prehab_sets
 from models import (
     Exercise,
     WorkoutSession,
@@ -21,6 +22,8 @@ from models import (
     MuscleHistoryResponse,
     PrehabCompleteRequest,
     PrehabHistoryResponse,
+    PrehabExerciseLog,
+    PrehabSetsResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -233,6 +236,29 @@ async def get_prehab_history(limit: int = 30):
     except Exception as e:
         raise HTTPException(status_code=500, detail=_safe_error(e))
     return PrehabHistoryResponse(sessions=sessions)
+
+
+@app.put("/api/prehab/sets", response_model=dict, dependencies=[Depends(_require_api_key)])
+async def put_prehab_sets(log: PrehabExerciseLog):
+    """Replace the logged sets for one exercise on one date."""
+    try:
+        prehab_sets.save_exercise_log(log)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=_safe_error(e))
+    return {"status": "ok"}
+
+
+@app.get("/api/prehab/sets", response_model=PrehabSetsResponse)
+async def get_prehab_sets(
+    date_from: str | None = Query(None, alias="from"),
+    date_to: str | None = Query(None, alias="to"),
+):
+    """Logged prehab sets, optionally within an inclusive date range."""
+    try:
+        sets = prehab_sets.get_sets(date_from, date_to)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=_safe_error(e))
+    return PrehabSetsResponse(sets=sets)
 
 
 @app.get("/api/streaks", response_model=StreakResponse)
