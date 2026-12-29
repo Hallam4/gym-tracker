@@ -26,6 +26,7 @@ class Exercise(BaseModel):
     mode: str = ""  # raw Mode cell on input; resolved progression mode on output
     set_min: int = 0
     set_max: int = 0
+    in_muscle_map: bool = True  # False: the muscle chart won't count it (no exact Muscle Map row)
     rest_seconds: int = 0
 
 

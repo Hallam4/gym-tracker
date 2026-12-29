@@ -245,6 +245,12 @@ export default function ExerciseCard({
                   Target {targetReps} @ {exercise.suggested_weight ?? exercise.weight}kg
                 </span>
               )}
+              {/* A new or renamed exercise with no Muscle Map row silently drops out of the muscle chart */}
+              {exercise.in_muscle_map === false && (
+                <span className="text-xs bg-amber-900/40 text-amber-300 px-1.5 py-0.5 rounded">
+                  Not in Muscle Map<span className="sr-only">: this exercise won't count in the muscle chart</span>
+                </span>
+              )}
             </div>
 
             {/* Row 3: Progression signal — keyed on mode. evolve auto-bumps the

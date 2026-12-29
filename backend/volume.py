@@ -30,6 +30,16 @@ def _parse_muscle_weights(muscles_str: str, weights_str: str) -> dict[str, float
     return result
 
 
+def mark_muscle_mapped(exercises: list, muscle_map: dict[str, dict[str, float]]) -> None:
+    """Set `in_muscle_map` on each exercise: False when its name isn't exactly a Muscle Map key,
+    the same rule the volume count uses, so the app can warn that it won't show in the muscle chart.
+    An empty map (the tab couldn't be read) flags nothing."""
+    if not muscle_map:
+        return
+    for ex in exercises:
+        ex.in_muscle_map = ex.name in muscle_map
+
+
 def get_muscle_map() -> dict[str, dict[str, float]]:
     """Fetch and parse the Muscle Map tab.
 

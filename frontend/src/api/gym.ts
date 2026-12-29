@@ -21,6 +21,8 @@ export interface Exercise {
   rep_min?: number | null;
   rep_max?: number | null;
   is_amrap?: boolean;
+  /** false: no exact Muscle Map row, so the muscle chart won't count it. */
+  in_muscle_map?: boolean;
   mode?: string;          // resolved progression mode: strength|evolve|volume|amrap
   set_min?: number;
   set_max?: number;

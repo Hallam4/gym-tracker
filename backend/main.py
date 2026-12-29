@@ -113,6 +113,7 @@ async def get_structure(workout_type: str):
             exercises=exercises,
         )
         _enrich_with_progression(session)
+        volume.mark_muscle_mapped(session.exercises, volume.get_muscle_map())
     except HTTPException:
         raise
     except Exception as e:
