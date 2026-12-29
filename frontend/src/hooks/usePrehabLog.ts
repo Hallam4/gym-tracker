@@ -11,6 +11,7 @@ import { LogEntry, activeExercise, clampLevel, lastLoads } from "../lib/prehabSe
 import {
   Queue, deserialize, enqueue, markFailed, markSent, retryNow, serialize, status as queueStatus, takeNext,
 } from "../lib/syncQueue";
+import { oldestUnsentDate, savedAtFor, trackPending } from "../lib/saveFeedback";
 
 // The Prehab tab's day: kept on the phone, saved as you go through a one-at-a-time queue.
 
@@ -18,6 +19,8 @@ const DAY_KEY = "gym-prehab-v3-day";
 const QUEUE_KEY = "gym-prehab-v3-queue";
 /** { date, sig } of the last daily-row job queued, so an unchanged row isn't re-sent. */
 const DAY_SENT_KEY = "gym-prehab-v3-day-sent";
+/** { date, at } of the last time everything reached the sheet (the receipt's "On your sheet at"). */
+const SAVED_AT_KEY = "gym-prehab-v3-saved-at";
 const DAY_DEBOUNCE_MS = 2000;
 /** While the page is visible, how often the day is checked (an open screen may get no focus or visibility event at midnight). */
 const DAY_CHECK_MS = 60_000;
@@ -67,6 +70,13 @@ function readSent(): SentMark | null {
   } catch { return null; }
 }
 
+function readSavedAt(): { date: string; at: number } | null {
+  try {
+    const p = JSON.parse(read(SAVED_AT_KEY) ?? "null");
+    return p && typeof p.date === "string" && typeof p.at === "number" ? p : null;
+  } catch { return null; }
+}
+
 // ── The daily row ──────────────────────────────────────────────────────────
 
 /** Queue the daily row for `d` if one is pending (lib/prehabDay decides), keeping the stored marker in step. */
@@ -113,6 +123,9 @@ export function usePrehabLog(levels: Record<string, number>, onNewDay?: () => vo
   const [day, setDay] = useState(init.day);
   const [queue, setQueue] = useState(init.queue);
   const [dayPending, setDayPending] = useState(false);
+  const [pendingSince, setPendingSince] = useState<number | null>(null);
+  const [savedStored, setSavedStored] = useState(readSavedAt);
+  const pendingRef = useRef<number | null>(null);
 
   // The refs are the source of truth for the runner and the mutators; state mirrors them for rendering.
   const dayRef = useRef(init.day);
@@ -358,6 +371,38 @@ export function usePrehabLog(levels: Record<string, number>, onNewDay?: () => vo
   const saved = queueStatus(queue);
   const status: typeof saved = saved === "saved" && dayPending ? "saving" : saved;
 
+  // How long something has waited (the pill shows only when it's stuck), and when everything last reached the sheet.
+  useEffect(() => {
+    const now = Date.now();
+    const r = trackPending({ pendingSince: pendingRef.current }, status, now);
+    if (r.pendingSince !== pendingRef.current) {
+      pendingRef.current = r.pendingSince;
+      setPendingSince(r.pendingSince);
+    }
+    if (r.savedNow) {
+      const mark = { date: dayRef.current.date, at: now };
+      write(SAVED_AT_KEY, JSON.stringify(mark));
+      setSavedStored(mark);
+    }
+  }, [status]);
+
+  /**
+   * Finish: mark the day finished (the receipt replaces the button) with the clock's seconds, then send
+   * everything now. False if the date moved on since the screen was drawn (the fresh day shows instead).
+   */
+  const finish = useCallback((seconds: number): boolean => {
+    const shown = dayRef.current;
+    const r = applyEdit(shown, localDateStr(), (d) => ({ ...d, finishedAt: Date.now(), finishedSeconds: seconds }));
+    if (r.rolled) {
+      startNewDay(shown, r.day);
+      pump();
+      return false;
+    }
+    saveDay(r.day);
+    flush();
+    return true;
+  }, [flush, pump, saveDay, startNewDay]);
+
   return {
     day,
     setRows,
@@ -365,6 +410,12 @@ export function usePrehabLog(levels: Record<string, number>, onNewDay?: () => vo
     last,
     legacyLoads,
     status,
+    pendingSince,
+    savedAt: savedAtFor(savedStored, day.date),
+    failures: queue.failures,
+    inFlight: queue.inFlight !== null,
+    unsentBefore: oldestUnsentDate(queue, day.date),
+    finish,
     loading: setsQuery.isPending || historyQuery.isPending,
     loadFailed: setsQuery.isError || historyQuery.isError,
     setAmount,

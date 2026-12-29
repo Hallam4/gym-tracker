@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PREHAB_SECTIONS, SectionId } from "../data/prehabData";
 import { usePrehabLog } from "../hooks/usePrehabLog";
 import { useSessionTimer } from "../hooks/useSessionTimer";
@@ -6,16 +6,25 @@ import { usePrehabLevels } from "../hooks/usePrehabLevels";
 import { mainProgress, sectionDone } from "../lib/prehabLog";
 import { dayActive } from "../lib/prehabDay";
 import { isRehabSessionDay, sessionsThisWeek } from "../lib/physioSummary";
+import { chipView, pillVisible, receiptView, setsTicked } from "../lib/saveFeedback";
+import { useNow, useOnline } from "../hooks/useNow";
 import SessionTimer from "./SessionTimer";
 import PrehabLogCard from "./PrehabLogCard";
 import PrehabSection from "./PrehabSection";
 import PhysioView from "./PhysioView";
+import SessionReceipt from "./SessionReceipt";
 import Toast from "./Toast";
 
 const TIMER_KEY = "gym-prehab-v2-timer";
 const MAIN = PREHAB_SECTIONS.filter((s) => s.group === "main");
 const OTHER = PREHAB_SECTIONS.filter((s) => s.group === "other");
 const MAIN_IDS = new Set(MAIN.flatMap((s) => s.exercises.map((e) => e.id)));
+
+const CHIP: Record<"saved" | "sending" | "failed", string> = {
+  saved: "bg-green-900/40 text-green-400",
+  sending: "bg-gray-800/60 text-gray-300",
+  failed: "bg-amber-900/40 text-amber-300",
+};
 
 const fmtDate = (iso: string) =>
   new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -30,6 +39,8 @@ export default function PrehabTab() {
   const [otherOpen, setOtherOpen] = useState(false);
   const [open, setOpen] = useState<Partial<Record<SectionId, boolean>>>({});
   const [showAdham, setShowAdham] = useState(false);
+  const [retriedAt, setRetriedAt] = useState<number | null>(null);
+  const [justFinished, setJustFinished] = useState(false);
   const dismissToast = useCallback(() => setToast(null), []);
 
   const { day } = log;
@@ -53,12 +64,25 @@ export default function PrehabTab() {
 
   const onRest = () => timer.startRest();
 
-  // Saving runs only while this tab is open, so the toast doesn't promise it carries on elsewhere.
+  // Saving is automatic. Finish only marks the session done (the receipt replaces the button), sends
+  // anything waiting now and stops the clock; the receipt then says what reached the sheet.
+  const finished = day.finishedAt !== undefined;
+  const online = useOnline();
+  const now = useNow(log.status !== "saved");
   const finish = () => {
-    log.flush();
+    if (!log.finish(timer.seconds)) return; // a new day started: the fresh day shows instead
     timer.resetStopwatch();
-    setToast("Session finished. Keep Prehab open until it says saved.");
+    setJustFinished(true);
   };
+  const retry = () => {
+    setRetriedAt(Date.now());
+    log.flush();
+  };
+  // A "Still not sent at" time belongs to the failure it was tried against.
+  useEffect(() => {
+    if (log.status === "saved") setRetriedAt(null);
+  }, [log.status]);
+  const chip = chipView({ finished, status: log.status, failures: log.failures, savedAt: log.savedAt, unsentBefore: log.unsentBefore });
 
   return (
     <div>
@@ -68,7 +92,7 @@ export default function PrehabTab() {
       </div>
 
       {/* The clock floats at the top with the save pill under it */}
-      <SessionTimer timer={timer} status={log.status} />
+      <SessionTimer timer={timer} status={log.status} showStatus={pillVisible(log.status, log.pendingSince, now, finished)} />
       {/* Room for the floating clock, so it doesn't cover the rows below before you scroll */}
       <div aria-hidden="true" style={{ height: "calc(6.5rem + env(safe-area-inset-top))" }} />
 
@@ -102,6 +126,7 @@ export default function PrehabTab() {
         <span className="px-2 py-1 rounded-lg bg-gray-800/60 text-gray-300">
           this week <span className="tabular-nums">{week}/3</span>
         </span>
+        {chip && <span className={`px-2 py-1 rounded-lg tabular-nums ${CHIP[chip.tone]}`}>{chip.text}</span>}
       </div>
 
       {log.loading && <p className="-mt-2 mb-3 text-xs text-gray-500">Loading last session…</p>}
@@ -161,13 +186,26 @@ export default function PrehabTab() {
         />
       </div>
 
-      {/* Finish: stops the clock and sends anything waiting; saving doesn't depend on it */}
-      <button
-        onClick={finish}
-        className="w-full mt-4 py-4 rounded-2xl font-bold text-lg touch-target transition-all duration-200 active:scale-[0.98] bg-gradient-to-r from-green-600 to-emerald-600 text-white shadow-lg shadow-green-700/25 hover:brightness-110"
-      >
-        Finish session
-      </button>
+      {/* Finish: becomes the receipt, which stays all day. Nothing to finish until something is logged. */}
+      {finished ? (
+        <SessionReceipt
+          focusOnMount={justFinished}
+          onRetry={retry}
+          view={receiptView({
+            status: log.status, failures: log.failures, online, pendingSince: log.pendingSince, now,
+            savedAt: log.savedAt, retriedAt, inFlight: log.inFlight,
+            done: main.done, total: main.total, sets: setsTicked(day), seconds: day.finishedSeconds ?? 0,
+          })}
+        />
+      ) : (
+        <button
+          onClick={finish}
+          disabled={!todayActive}
+          className="w-full mt-4 py-4 rounded-2xl font-bold text-lg touch-target transition-all duration-200 active:scale-[0.98] bg-gradient-to-r from-green-600 to-emerald-600 text-white shadow-lg shadow-green-700/25 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:brightness-100"
+        >
+          Finish session
+        </button>
+      )}
       <button
         onClick={() => setShowAdham(true)}
         className="w-full mt-3 py-3 rounded-2xl font-semibold text-base touch-target transition-all duration-200 active:scale-[0.98] bg-gray-800 text-gray-100 ring-1 ring-gray-600 hover:brightness-110"

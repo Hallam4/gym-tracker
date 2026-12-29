@@ -8,10 +8,11 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart
 const HOLD_PRESETS = [30, 60, 90, 120];
 
 /**
- * The Prehab clock. `status` = the Prehab save pill, shown in the dock under the clock so it stays in
- * view wherever he is logging (Today renders its own dock contents, without one).
+ * The Prehab clock. `status` = the Prehab save pill, shown in the dock under the clock (only when
+ * `showStatus`: something is stuck) so it stays in view wherever he is logging (Today renders its own
+ * dock contents, without one).
  */
-export default function SessionTimer({ timer, status }: { timer: ReturnType<typeof useSessionTimer>; status: ReturnType<typeof queueStatus> }) {
+export default function SessionTimer({ timer, status, showStatus }: { timer: ReturnType<typeof useSessionTimer>; status: ReturnType<typeof queueStatus>; showStatus: boolean }) {
   const { seconds, running, restCountdown, restDone, restActive, toggleRun, dismissRest, startRest, longPress } = timer;
 
   return (
@@ -64,8 +65,8 @@ export default function SessionTimer({ timer, status }: { timer: ReturnType<type
           )}
         </button>
         {/* Solid backing: the pill's tint is see-through and the dock floats over the cards */}
-        <div className="flex rounded-lg bg-gray-950/95 shadow-lg">
-          <SaveStatus status={status} />
+        <div className={showStatus ? "flex rounded-lg bg-gray-950/95 shadow-lg" : "flex"}>
+          <SaveStatus status={status} visible={showStatus} />
         </div>
       </div>
     </FloatingTimerDock>

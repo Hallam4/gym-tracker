@@ -25,6 +25,9 @@ export interface LogDay {
    * Kept once: its notes seed an untouched day; its weights are carried into the daily row we send.
    */
   sheetRow?: { notes: string; weights: Record<string, string> };
+  /** When he tapped Finish this day (ms), and the clock's seconds then: the receipt replaces the button. */
+  finishedAt?: number;
+  finishedSeconds?: number;
 }
 
 export const rowKey = (side: Side, set: number): string => `${side}:${set}`;
