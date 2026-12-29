@@ -78,32 +78,7 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
     };
   }, [timerRunning]);
 
-  // Keep screen on during active workout (any sets logged)
-  const hasAnySets = Object.keys(sessionState.setResults).length > 0;
-  useEffect(() => {
-    if (!hasAnySets) return;
-    let wakeLock: WakeLockSentinel | null = null;
-
-    const request = async () => {
-      try {
-        if ("wakeLock" in navigator) {
-          wakeLock = await navigator.wakeLock.request("screen");
-        }
-      } catch { /* low battery or unsupported — ignore */ }
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") request();
-    };
-
-    request();
-    document.addEventListener("visibilitychange", onVisibilityChange);
-
-    return () => {
-      wakeLock?.release();
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [hasAnySets]);
+  // The screen is kept awake app-wide (lib/wakeLock, started in App.tsx), not just mid-workout.
 
   const initAudioCtx = useCallback(() => {
     try {
