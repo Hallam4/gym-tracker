@@ -72,10 +72,11 @@ describe("shoulderrehab section (Adham's prescription)", () => {
       expect(e.levels).toBeUndefined();
     }
   });
-  it("dumbbell exercises step 2.5 kg; banded IR counts steps from the anchor", () => {
+  it("dumbbell and ball exercises step 1 kg; banded IR counts steps from the anchor", () => {
+    // User, 29 Dec: not 2.5 kg steps; everything logged since November is a whole kilo (1-4 kg).
     const byId = Object.fromEntries(sr.exercises.map((e) => [e.id, e]));
     for (const id of ["sr-prone-ha", "sr-prone-l", "sr-prone-t", "sr-supine-rotation", "sr-side-lying-er", "sr-scaption"]) {
-      expect(byId[id].weightStep).toBe(2.5);
+      expect(byId[id].weightStep).toBe(1);
       expect(byId[id].unit ?? "kg").toBe("kg");
     }
     expect(byId["sr-banded-ir-90"].unit).toBe("steps");

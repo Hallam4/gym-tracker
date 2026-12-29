@@ -95,10 +95,12 @@ export interface StreakResponse {
  * connection then fails instead of hanging, so the Prehab queue's in-flight job is retried.
  */
 export const REQUEST_TIMEOUT_MS = 90_000;
+/** Saving a finished workout: a sleeping server wakes, reads the history and writes, so it gets longer. */
+export const WORKOUT_SAVE_TIMEOUT_MS = 180_000;
 
-async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(url: string, init: RequestInit = {}, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<T> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${BASE}${url}`, { ...init, signal: ctrl.signal });
     if (!res.ok) throw new Error(`API error: ${res.status}`);
@@ -112,14 +114,14 @@ async function fetchJSON<T>(url: string): Promise<T> {
   return request<T>(url);
 }
 
-async function postJSON<T>(url: string, body?: unknown): Promise<T> {
+async function postJSON<T>(url: string, body?: unknown, timeoutMs?: number): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (API_KEY) headers["X-API-Key"] = API_KEY;
   return request<T>(url, {
     method: "POST",
     headers,
     body: body ? JSON.stringify(body) : undefined,
-  });
+  }, timeoutMs);
 }
 
 async function putJSON<T>(url: string, body: unknown): Promise<T> {
@@ -281,7 +283,7 @@ export const api = {
   getStructure: (type: string) =>
     fetchJSON<WorkoutSession>(`/api/structure/${type}`),
   completeWorkoutNew: (data: CompleteWorkoutRequest) =>
-    postJSON<WorkoutSummaryResponse>("/api/workouts/complete", data),
+    postJSON<WorkoutSummaryResponse>("/api/workouts/complete", data, WORKOUT_SAVE_TIMEOUT_MS),
   getHistorySessions: (params?: { type?: string; limit?: number; offset?: number }) => {
     const q = new URLSearchParams();
     if (params?.type) q.set("type", params.type);

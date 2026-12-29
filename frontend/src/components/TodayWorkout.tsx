@@ -9,6 +9,7 @@ import Toast from "./Toast";
 import ConfirmModal from "./ConfirmModal";
 import WorkoutSummary from "./WorkoutSummary";
 import FloatingTimerDock from "./FloatingTimerDock";
+import { saveWorkout } from "../lib/workoutSave";
 
 const TYPES = ["U1", "L1", "U2", "L2", "Arm"] as const;
 const TYPE_LABELS: Record<string, string> = {
@@ -220,17 +221,39 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
     setProgressMap(new Map());
   }, [selectedType]);
 
+  // A failed save stays on screen until the next try or a save (not a 3 s toast).
+  const [saveFailed, setSaveFailed] = useState(false);
   const completeMutation = useMutation({
-    mutationFn: (data: { day: string; exercises: CompletedExercise[]; is_deload: boolean }) =>
-      api.completeWorkoutNew(data),
-    onSuccess: (data) => {
-      setSummaryData(data);
+    mutationFn: (data: { day: string; exercises: CompletedExercise[]; is_deload: boolean }) => saveWorkout(data),
+    onMutate: () => setSaveFailed(false),
+    onSuccess: (r) => {
       clearState();
+      if (r.kind === "saved") setSummaryData(r.summary);
+      else finishSaved(); // the reply was lost but the workout is on the sheet: no summary to show
     },
-    onError: () => {
-      setToast({ message: "Failed to save workout", type: "error" });
-    },
+    onError: () => setSaveFailed(true),
   });
+
+  /** After a save: refresh what it changed, and start the screen fresh (the button back to "Complete Workout"). */
+  const finishSaved = () => {
+    completeMutation.reset();
+    queryClient.invalidateQueries({ queryKey: ["workout-structure", selectedType] });
+    queryClient.invalidateQueries({ queryKey: ["streaks"] });
+    queryClient.invalidateQueries({ queryKey: ["prs"] });
+    queryClient.invalidateQueries({ queryKey: ["history-sessions"] });
+    setToast({ message: "Workout saved!", type: "success" });
+    setTimerSeconds(0);
+    setTimerRunning(false);
+    setGroupLastSetTime(new Map());
+    setSkippedExercises(new Set());
+    setIsDeload(false);
+    setRestTimerEnd(null);
+    setRestCountdown(null);
+    setRestTimerDone(false);
+    sessionStartedAtRef.current = null;
+    setSessionState({ setResults: {}, weights: {}, notes: {}, setTimes: {}, timerSeconds: 0, timerRunning: false, sessionStartedAt: null });
+    if (soundIntervalRef.current) clearInterval(soundIntervalRef.current);
+  };
 
   const updateSessionState = useCallback((updater: (prev: SessionState) => SessionState) => {
     setSessionState((prev) => {
@@ -240,12 +263,14 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
   }, []);
 
   const switchToType = useCallback((t: string) => {
+    setSaveFailed(false);
     sessionStartedAtRef.current = null;
     setTimerSeconds(0); setTimerRunning(false); setGroupLastSetTime(new Map()); setSkippedExercises(new Set()); setIsDeload(false); setRestTimerEnd(null); setRestCountdown(null); setRestTimerDone(false); setHeaderExpanded(false); setPendingTypeSwitch(null); setSelectedType(t);
     if (soundIntervalRef.current) clearInterval(soundIntervalRef.current);
   }, []);
 
   const handleWorkoutReset = useCallback(() => {
+    setSaveFailed(false);
     clearState();
     sessionStartedAtRef.current = null;
     setSessionState({ setResults: {}, weights: {}, notes: {}, setTimes: {}, timerSeconds: 0, timerRunning: false, sessionStartedAt: null });
@@ -747,6 +772,12 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
             ? "Saved!"
             : "Complete Workout"}
       </button>
+      {saveFailed && !completeMutation.isPending && (
+        <div role="alert" className="mt-3 rounded-2xl bg-amber-900/40 ring-1 ring-amber-700/60 px-4 py-3">
+          <p className="text-base font-bold text-amber-200">! Workout not saved yet</p>
+          <p className="mt-1 text-sm text-gray-200">Your sets are still on this phone. Tap Complete Workout to try again.</p>
+        </div>
+      )}
 
       {/* Reset workout confirmation */}
       {resetConfirmVisible && (
@@ -818,22 +849,7 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
           setTimesMap={sessionState.setTimes}
           onDismiss={() => {
             setSummaryData(null);
-            queryClient.invalidateQueries({ queryKey: ["workout-structure", selectedType] });
-            queryClient.invalidateQueries({ queryKey: ["streaks"] });
-            queryClient.invalidateQueries({ queryKey: ["prs"] });
-            queryClient.invalidateQueries({ queryKey: ["history-sessions"] });
-            setToast({ message: "Workout saved!", type: "success" });
-            setTimerSeconds(0);
-            setTimerRunning(false);
-                       setGroupLastSetTime(new Map());
-            setSkippedExercises(new Set());
-            setIsDeload(false);
-            setRestTimerEnd(null);
-            setRestCountdown(null);
-            setRestTimerDone(false);
-            sessionStartedAtRef.current = null;
-            setSessionState({ setResults: {}, weights: {}, notes: {}, setTimes: {}, timerSeconds: 0, timerRunning: false, sessionStartedAt: null });
-            if (soundIntervalRef.current) clearInterval(soundIntervalRef.current);
+            finishSaved();
           }}
         />
       )}

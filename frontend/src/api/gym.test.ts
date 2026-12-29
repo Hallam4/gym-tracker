@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { REQUEST_TIMEOUT_MS, api } from "./gym";
+import { REQUEST_TIMEOUT_MS, WORKOUT_SAVE_TIMEOUT_MS, api } from "./gym";
 
 // A connection that never answers: the request only ends if its signal aborts it.
 const stalled = vi.fn((_url: string, init?: RequestInit) =>
@@ -39,4 +39,15 @@ describe("a stalled request", () => {
       expect(stalled).toHaveBeenCalledTimes(1);
     });
   }
+
+  it("a finished workout gets 3 minutes: a sleeping server can take over 90 s to wake and write it", async () => {
+    expect(WORKOUT_SAVE_TIMEOUT_MS).toBe(180_000);
+    let settled = false;
+    const p = api.completeWorkoutNew({ day: "U1", exercises: [], is_deload: false }).finally(() => { settled = true; });
+    const failed = expect(p).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(WORKOUT_SAVE_TIMEOUT_MS - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await failed;
+  });
 });

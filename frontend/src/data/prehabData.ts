@@ -143,15 +143,15 @@ export const PREHAB_SECTIONS: PrehabSectionDef[] = [
     label: "Shoulder Rehab",
     icon: "🩺",
     daily: false, // Adham's clinician block: 2–3×/wk. daily:false keeps it out of the 3 sheet section-columns; it is the main score, Subscap Rehab x/7 (mainProgress in lib/prehabLog)
-    // Dumbbells loaded with 1.25 kg plates, one each end → the real step is 2.5 kg (user, 7 Dec 2026).
+    // 1 kg steps (user, 29 Dec 2026: not 2.5; every load logged since November is a whole kilo, 1-4 kg).
     // Banded IR is a band: its number is steps from the anchor, not kg.
     exercises: [
-      { id: "sr-prone-ha", measure: "reps", target: 10, name: "Prone Horizontal Abduction", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["prone", "arms out → arch overhead", "blades back+down"], note: "Adham · PhysiApp hjixuzwx · 2–3×/wk · add weight to progress", weightStep: 2.5 },
-      { id: "sr-prone-l", measure: "reps", target: 10, name: "Prone L Raise (weighted ball)", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["lower trap", "elbows to 90°", "palms face in"], weightStep: 2.5 },
-      { id: "sr-prone-t", measure: "reps", target: 10, name: "Prone T Raise (weighted ball)", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["mid trap", "palms forward", "squeeze blades"], weightStep: 2.5 },
-      { id: "sr-supine-rotation", perSide: true, measure: "reps", target: 10, name: "Supine IR/ER @90°", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["arm at 90°", "blades on floor", "control the weight"], weightStep: 2.5 },
-      { id: "sr-side-lying-er", perSide: true, measure: "reps", target: 10, name: "Side-Lying ER", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["good side down", "elbow tucked", "blades back+down"], weightStep: 2.5 },
-      { id: "sr-scaption", perSide: true, measure: "reps", target: 10, name: "Scaption", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["scapular plane", "no shrug", "control down"], weightStep: 2.5 },
+      { id: "sr-prone-ha", measure: "reps", target: 10, name: "Prone Horizontal Abduction", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["prone", "arms out → arch overhead", "blades back+down"], note: "Adham · PhysiApp hjixuzwx · 2–3×/wk · add weight to progress", weightStep: 1 },
+      { id: "sr-prone-l", measure: "reps", target: 10, name: "Prone L Raise (weighted ball)", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["lower trap", "elbows to 90°", "palms face in"], weightStep: 1 },
+      { id: "sr-prone-t", measure: "reps", target: 10, name: "Prone T Raise (weighted ball)", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["mid trap", "palms forward", "squeeze blades"], weightStep: 1 },
+      { id: "sr-supine-rotation", perSide: true, measure: "reps", target: 10, name: "Supine IR/ER @90°", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["arm at 90°", "blades on floor", "control the weight"], weightStep: 1 },
+      { id: "sr-side-lying-er", perSide: true, measure: "reps", target: 10, name: "Side-Lying ER", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["good side down", "elbow tucked", "blades back+down"], weightStep: 1 },
+      { id: "sr-scaption", perSide: true, measure: "reps", target: 10, name: "Scaption", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["scapular plane", "no shrug", "control down"], weightStep: 1 },
       { id: "sr-banded-ir-90", perSide: true, measure: "reps", target: 10, name: "Banded IR @90°", kind: "loaded", sets: 3, prescription: "10 reps · 1s hold", tags: ["band tied behind you", "elbow at 90°", "blades back+down"], weightStep: 1, unit: "steps" },
     ],
   },
