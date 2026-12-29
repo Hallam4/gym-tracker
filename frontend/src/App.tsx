@@ -36,6 +36,7 @@ import WorkoutBrowser from "./components/WorkoutBrowser";
 import ProgressCharts from "./components/ProgressCharts";
 import HomeDashboard from "./components/HomeDashboard";
 import PrehabTab from "./components/PrehabTab";
+import { browserWakeEnv, keepScreenAwake } from "./lib/wakeLock";
 
 type Tab = "home" | "today" | "history" | "progress" | "prehab";
 
@@ -62,6 +63,8 @@ function saveHiddenTabs(hidden: Set<string>) {
 }
 
 export default function App() {
+  // Keep the screen on while the app is open, on every tab (user, 29 Dec 2026).
+  useEffect(() => keepScreenAwake(browserWakeEnv()), []);
   const [tab, setTab] = useState<Tab>("home");
   const [hiddenTabs, setHiddenTabs] = useState<Set<string>>(loadHiddenTabs);
   const [showSettings, setShowSettings] = useState(false);
