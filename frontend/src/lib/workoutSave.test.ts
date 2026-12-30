@@ -40,6 +40,12 @@ describe("saveWorkout", () => {
       .rejects.toBe(err);
   });
 
+  it("checks the workout's own date when the phone sent one", async () => {
+    const getSession = vi.fn(async () => onSheet("Seated OHP", "Bench"));
+    await saveWorkout({ ...data, date: "2026-12-29" }, { complete: async () => { throw new Error("timeout"); }, getSession, today: () => "2026-12-30" });
+    expect(getSession).toHaveBeenCalledWith("2026-12-29", "U1");
+  });
+
   it("checks the date the save was sent on, not the date it failed on", async () => {
     let day = "2026-12-29";
     const getSession = vi.fn(async () => onSheet("Seated OHP", "Bench"));

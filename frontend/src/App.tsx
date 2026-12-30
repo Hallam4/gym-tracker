@@ -37,6 +37,7 @@ import ProgressCharts from "./components/ProgressCharts";
 import HomeDashboard from "./components/HomeDashboard";
 import PrehabTab from "./components/PrehabTab";
 import { browserWakeEnv, keepScreenAwake } from "./lib/wakeLock";
+import { updateAction } from "./lib/appUpdate";
 
 type Tab = "home" | "today" | "history" | "progress" | "prehab";
 
@@ -72,7 +73,30 @@ export default function App() {
   const {
     needRefresh: [needRefresh],
     updateServiceWorker,
-  } = useRegisterSW();
+  } = useRegisterSW({
+    // Look for a new version whenever the app comes back on screen, and hourly while it's open.
+    onRegisteredSW(_url, reg) {
+      if (!reg) return;
+      setInterval(() => { void reg.update(); }, 3600_000);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") void reg.update();
+      });
+    },
+  });
+
+  // When the app was last opened or brought back: a new version installs itself only just after that.
+  const shownAt = useRef(Date.now());
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") shownAt.current = Date.now(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+  const [updateOffered, setUpdateOffered] = useState(false);
+  useEffect(() => {
+    const action = updateAction({ needRefresh, workoutActive, msSinceShown: Date.now() - shownAt.current });
+    if (action === "auto") void updateServiceWorker(true);
+    else setUpdateOffered(action === "offer");
+  }, [needRefresh, workoutActive, updateServiceWorker]);
 
   // Long-press handler (3s on header)
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -172,6 +196,17 @@ export default function App() {
           </svg>
         </button>
       </header>
+      {updateOffered && (
+        <div role="status" className="mb-3 flex items-center justify-between gap-3 rounded-2xl bg-blue-950/60 ring-1 ring-blue-800/60 px-4 py-2.5">
+          <span className="text-sm text-blue-100">A new version of the app is ready</span>
+          <button
+            onClick={() => void updateServiceWorker(true)}
+            className="shrink-0 px-3 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold touch-target active:scale-[0.98] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+          >
+            Update
+          </button>
+        </div>
+      )}
 
       <main>
         {tab === "home" && <HomeDashboard onNavigate={setTab} />}

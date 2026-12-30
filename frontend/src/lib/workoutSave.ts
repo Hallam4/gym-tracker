@@ -12,7 +12,7 @@ export type SaveResult = { kind: "saved"; summary: WorkoutSummaryResponse } | { 
 export const loggedNames = (exercises: CompletedExercise[]): string[] =>
   exercises.filter((e) => e.set_results.some((s) => s !== "")).map((e) => e.name);
 
-/** The server dates a workout by its own clock (UTC on Render). */
+/** The server's own date (UTC on Render), used only when the phone sends no date. */
 export const serverDate = (): string => new Date().toISOString().slice(0, 10);
 
 export interface SaveDeps {
@@ -25,7 +25,7 @@ const DEFAULT_DEPS: SaveDeps = { complete: api.completeWorkoutNew, getSession: a
 
 /** Save; on failure, "on-sheet" if every logged exercise is already in that day's session, else the save's own error. */
 export async function saveWorkout(data: CompleteWorkoutRequest, deps: SaveDeps = DEFAULT_DEPS): Promise<SaveResult> {
-  const date = deps.today();
+  const date = data.date ?? deps.today();
   try {
     return { kind: "saved", summary: await deps.complete(data) };
   } catch (err) {

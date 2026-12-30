@@ -17,10 +17,14 @@ export interface Exercise {
   suggested_target?: string | null;
   prev_sets?: number[] | null;
   prev_weight?: number | null;
+  /** The last non-deload weight (a strength card starts here). */
+  working_weight?: number | null;
   sessions_at_ceiling?: number | null;
   rep_min?: number | null;
   rep_max?: number | null;
   is_amrap?: boolean;
+  /** true: the sheet's Reps/Target cells aren't a number, range or AMRAP, so the range is a guess. */
+  reps_unreadable?: boolean;
   /** false: no exact Muscle Map row, so the muscle chart won't count it. */
   in_muscle_map?: boolean;
   mode?: string;          // resolved progression mode: strength|evolve|volume|amrap
@@ -149,6 +153,8 @@ export interface CompleteWorkoutRequest {
   day: string;
   exercises: CompletedExercise[];
   is_deload: boolean;
+  /** The phone's date (YYYY-MM-DD) when the workout started; the server's own date if absent. */
+  date?: string;
 }
 
 export interface HistoryExercise {

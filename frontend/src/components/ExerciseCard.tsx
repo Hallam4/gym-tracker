@@ -61,7 +61,9 @@ export default function ExerciseCard({
   // suggest-only — show the readiness hint but leave the working weight in place.
   const mode = exercise.mode || "evolve";
   const useSuggested = mode === "evolve" && exercise.suggested_weight != null;
-  const [localWeight, setLocalWeight] = useState(useSuggested ? exercise.suggested_weight! : exercise.weight);
+  // exercise.weight is already the weight he'll lift: what he set this session, else the starting
+  // weight (lib/workoutWeight). The save sends the same number, so the two never differ.
+  const [localWeight, setLocalWeight] = useState(exercise.weight);
   const [localNotes, setLocalNotes] = useState(exercise.notes);
   const [completedSets, setCompletedSets] = useState<(number | null)[]>(() => {
     const parsed = exercise.set_results.map((s) => (s ? parseInt(s) || null : null));
@@ -242,13 +244,19 @@ export default function ExerciseCard({
               </span>
               {exercise.target && (
                 <span className="text-xs bg-blue-900/40 text-blue-400 px-1.5 py-0.5 rounded">
-                  Target {targetReps} @ {exercise.suggested_weight ?? exercise.weight}kg
+                  Target {targetReps} @ {localWeight}kg
                 </span>
               )}
               {/* A new or renamed exercise with no Muscle Map row silently drops out of the muscle chart */}
               {exercise.in_muscle_map === false && (
                 <span className="text-xs bg-amber-900/40 text-amber-300 px-1.5 py-0.5 rounded">
                   Not in Muscle Map<span className="sr-only">: this exercise won't count in the muscle chart</span>
+                </span>
+              )}
+              {/* The sheet's Reps cell isn't a number, a range or AMRAP: the range shown is a guess, and no weight is written back */}
+              {exercise.reps_unreadable && (
+                <span className="text-xs bg-amber-900/40 text-amber-300 px-1.5 py-0.5 rounded">
+                  Reps cell not understood<span className="sr-only">: check this exercise's Reps cell in your sheet</span>
                 </span>
               )}
             </div>

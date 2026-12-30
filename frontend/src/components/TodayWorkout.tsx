@@ -10,6 +10,8 @@ import ConfirmModal from "./ConfirmModal";
 import WorkoutSummary from "./WorkoutSummary";
 import FloatingTimerDock from "./FloatingTimerDock";
 import { saveWorkout } from "../lib/workoutSave";
+import { startingWeight } from "../lib/workoutWeight";
+import { clearSession, workoutDate } from "../lib/sessionStore";
 
 const TYPES = ["U1", "L1", "U2", "L2", "Arm"] as const;
 const TYPE_LABELS: Record<string, string> = {
@@ -39,6 +41,11 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
   const [pendingTypeSwitch, setPendingTypeSwitch] = useState<string | null>(null);
   const [resetConfirmVisible, setResetConfirmVisible] = useState(false);
   const [resetKey, setResetKey] = useState(0);
+  // The workout type whose saved state is loaded. Cards render only once it matches the selected
+  // type: on a switch they'd otherwise mount with the previous type's weights for shared names.
+  const [loadedType, setLoadedType] = useState<string | null>(null);
+  const selectedTypeRef = useRef(selectedType);
+  selectedTypeRef.current = selectedType;
   const [restTimerEnd, setRestTimerEnd] = useState<number | null>(null);
   const [restCountdown, setRestCountdown] = useState<number | null>(null);
   const [restTimerDone, setRestTimerDone] = useState(false);
@@ -183,11 +190,14 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
       setRestTimerEnd(null);
     }
     initializedRef.current = true;
+    setLoadedType(selectedType);
   }, [selectedType, loadState]);
 
-  // Persist session state on changes (debounced via hook)
+  // Persist session state on changes (debounced via hook). Not once it's saved: the summary still
+  // shows it, but a copy written back would bring a saved workout back as unfinished.
+  const savedRef = useRef(false);
   useEffect(() => {
-    if (!initializedRef.current) return;
+    if (!initializedRef.current || savedRef.current) return;
     saveState({ ...sessionState, timerSeconds, timerRunning, restTimerEnd });
   }, [sessionState, timerSeconds, timerRunning, restTimerEnd, saveState]);
 
@@ -199,9 +209,21 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
   // A failed save stays on screen until the next try or a save (not a 3 s toast).
   const [saveFailed, setSaveFailed] = useState(false);
   const completeMutation = useMutation({
-    mutationFn: (data: { day: string; exercises: CompletedExercise[]; is_deload: boolean }) => saveWorkout(data),
+    mutationFn: ({ type: _type, ...data }: { type: string; day: string; exercises: CompletedExercise[]; is_deload: boolean; date: string }) => saveWorkout(data),
     onMutate: () => setSaveFailed(false),
-    onSuccess: (r) => {
+    onSuccess: (r, vars) => {
+      if (vars.type !== selectedTypeRef.current) {
+        // He switched workout while this one was saving: clear the saved workout's own copy and
+        // leave the screen he's on alone.
+        try { clearSession(localStorage, vars.type); } catch { /* storage blocked */ }
+        completeMutation.reset();
+        queryClient.invalidateQueries({ queryKey: ["workout-structure", vars.type] });
+        queryClient.invalidateQueries({ queryKey: ["history-sessions"] });
+        setToast({ message: "Workout saved!", type: "success" });
+        return;
+      }
+      savedRef.current = true;
+      setTimerRunning(false);
       clearState();
       if (r.kind === "saved") setSummaryData(r.summary);
       else finishSaved(); // the reply was lost but the workout is on the sheet: no summary to show
@@ -228,6 +250,10 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
     sessionStartedAtRef.current = null;
     setSessionState({ setResults: {}, weights: {}, notes: {}, setTimes: {}, timerSeconds: 0, timerRunning: false, sessionStartedAt: null });
     if (soundIntervalRef.current) clearInterval(soundIntervalRef.current);
+    // Rebuild the cards: they'd keep the saved workout's ticks and weights, and with them doneSets > 0.
+    setResetKey((k) => k + 1);
+    setProgressMap(new Map());
+    savedRef.current = false; // the screen is fresh: a new workout persists again
   };
 
   const updateSessionState = useCallback((updater: (prev: SessionState) => SessionState) => {
@@ -469,7 +495,7 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
   );
 
   // Build exercises with merged local state for rendering
-  const mergedExercises = session?.exercises.map((ex) => {
+  const mergedExercises = (loadedType === selectedType ? session?.exercises : undefined)?.map((ex) => {
     const savedSets = sessionState.setResults[ex.name];
     const savedWeight = sessionState.weights[ex.name];
     const savedNotes = sessionState.notes[ex.name];
@@ -478,7 +504,7 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
       set_results: savedSets
         ? savedSets.map((s) => (s !== null ? String(s) : ""))
         : ex.set_results.length > 0 ? ex.set_results : Array.from({ length: MAX_SETS }, () => ""),
-      weight: savedWeight ?? ex.weight,
+      weight: savedWeight ?? startingWeight(ex),
       notes: savedNotes ?? ex.notes,
     };
   }) ?? [];
@@ -798,9 +824,11 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
                 notes: ex.notes,
               }));
             completeMutation.mutate({
+              type: selectedType,
               day: session.day,
               exercises: completed,
               is_deload: isDeload,
+              date: workoutDate(sessionStartedAtRef.current, Date.now()),
             });
           }}
         />
