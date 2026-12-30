@@ -59,7 +59,9 @@ export function flowStep(prev: FlowState | null, key: string, groups: GroupProgr
   const open: number[] = [];
   for (const g of groups) {
     if (done[g.groupId] && prev.done[g.groupId] === false) {
-      toFold = [...toFold, g.groupId];
+      // Skipped (0 of 0): nothing to fix on it, so it folds now; finished ones wait (see above).
+      if (g.total === 0) close = [...close, g.groupId];
+      else toFold = [...toFold, g.groupId];
       const next = nextOpenGroup(groups, g.groupId);
       if (next !== null && !open.includes(next)) open.push(next);
     }

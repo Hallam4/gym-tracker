@@ -61,3 +61,12 @@ describe("flowStep: opening and folding as he logs", () => {
     expect(r2).toMatchObject({ reset: true, open: [0] });
   });
 });
+
+describe("skipping", () => {
+  const g = (groupId: number, done: number, total: number) => ({ groupId, done, total, known: true });
+  it("a skipped exercise folds at once (nothing to fix on it) and the next opens", () => {
+    let r = flowStep(null, "U1-0", [g(0, 0, 3), g(1, 0, 4)]);
+    r = flowStep(r.state, "U1-0", [g(0, 0, 0), g(1, 0, 4)]);
+    expect(r).toMatchObject({ open: [1], close: [0] });
+  });
+});

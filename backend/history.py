@@ -569,6 +569,8 @@ def compute_double_progression(
     """
     name_lower = exercise_name.lower()
     matching = [r for r in history_rows if r.exercise.lower() == name_lower]
+    # Time off is about the lift, in any workout (OHP is in U1, U2 and Arms): its latest date anywhere.
+    last_done_any = max((r.date for r in matching if r.date), default=None)
     if day_label:
         wanted = _CODE_TO_LABEL.get(day_label, day_label)
         matching = [r for r in matching if r.day == wanted]
@@ -655,7 +657,7 @@ def compute_double_progression(
     reentry_percent = reentry_weeks = None
     if today and mode != "amrap" and base_weight > 0 and not is_bodyweight(exercise_name):
         try:
-            gap = (date.fromisoformat(today) - date.fromisoformat(prev["date"])).days
+            gap = (date.fromisoformat(today) - date.fromisoformat(last_done_any or prev["date"])).days
         except ValueError:
             gap = 0
         if gap > REENTRY_LONG_DAYS:
@@ -665,12 +667,22 @@ def compute_double_progression(
         if reentry_percent is not None:
             reentry_weeks = gap // 7
             step = increment if increment > 0 else DEFAULT_INCREMENT
-            base_weight = max(0.0, round(base_weight * reentry_percent / 100 / step) * step)  # nearest step
+            base_weight = max(0.0, round(round(base_weight * reentry_percent / 100 / step) * step, 2))  # nearest step
             sessions_at_ceiling = 0
 
     stall = None
     if reentry_percent is None and mode in ("evolve", "strength"):
-        stall = _stall_reason(working_sessions, rep_min)
+        # Judge only the sessions since the last break: comparing a lift building back up with its
+        # heavier pre-break sessions would call it stalled while it's getting stronger.
+        since_break = [working_sessions[0]] if working_sessions else []
+        for a, b in zip(working_sessions, working_sessions[1:]):
+            try:
+                if (date.fromisoformat(a["date"]) - date.fromisoformat(b["date"])).days > REENTRY_DAYS:
+                    break
+            except ValueError:
+                break
+            since_break.append(b)
+        stall = _stall_reason(since_break, rep_min)
 
     if reentry_percent is not None:
         suggested_weight = str(base_weight) if base_weight > 0 else None
@@ -683,7 +695,7 @@ def compute_double_progression(
         suggested_weight = str(base_weight) if base_weight > 0 else None
         suggested_target = str(current_target)
     elif sessions_at_ceiling >= CONFIRMATION_SESSIONS:
-        suggested_weight = str(base_weight + increment)
+        suggested_weight = str(round(base_weight + increment, 2))
         suggested_target = str(rep_min)
     else:
         suggested_weight = str(base_weight) if base_weight > 0 else None
@@ -780,9 +792,12 @@ def append_completed_workout(day: str, exercises: list[CompletedExercise], is_de
     sheets_client.invalidate(HISTORY_TAB)
     existing = get_all_history(strict=True)
     # The RIR column was added later: name it in the header the first time it's needed.
-    header = (sheets_client.fetch_tab(HISTORY_TAB) or [[]])[0]
-    if len(header) <= RIR_COL or header[RIR_COL] != "RIR":
-        sheets_client.write_cells(HISTORY_TAB, [{"row": 0, "col": RIR_COL, "value": "RIR"}])
+    try:
+        header = (sheets_client.fetch_tab(HISTORY_TAB) or [[]])[0]
+        if len(header) <= RIR_COL or header[RIR_COL] != "RIR":
+            sheets_client.write_cells(HISTORY_TAB, [{"row": 0, "col": RIR_COL, "value": "RIR"}])
+    except Exception:
+        pass  # only a label: never let it block saving the workout
     existing_keys: set[tuple[str, str]] = set()
     for row in existing:
         existing_keys.add((row.date, row.exercise))

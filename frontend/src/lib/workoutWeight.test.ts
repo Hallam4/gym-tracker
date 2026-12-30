@@ -22,6 +22,11 @@ describe("the weight a card starts at (and the save sends, untouched)", () => {
     expect(startingWeight(ex({ mode: "strength", weight: "110", prev_weight: 56, working_weight: 80 }))).toBe("80");
   });
 
+  it("back after time off, any mode starts at the lighter suggestion its tag shows", () => {
+    expect(startingWeight(ex({ mode: "volume", weight: "40", suggested_weight: "32.5", reentry_percent: 80 }))).toBe("32.5");
+    expect(startingWeight(ex({ mode: "strength", weight: "110", working_weight: 85, suggested_weight: "85.0", reentry_percent: 80 }))).toBe("85");
+  });
+
   it("with no history it starts at the sheet weight", () => {
     expect(startingWeight(ex({ mode: "strength", weight: "45", prev_weight: null }))).toBe("45");
     expect(startingWeight(ex({ mode: "evolve", weight: "45", suggested_weight: null }))).toBe("45");

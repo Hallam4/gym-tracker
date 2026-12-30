@@ -12,6 +12,8 @@ function tidy(w: string): string {
 
 export function startingWeight(ex: Exercise): string {
   const mode = ex.mode || "evolve";
+  // Back after time off: every mode starts at the lighter weight its "Back after" tag describes.
+  if (ex.reentry_percent != null && ex.suggested_weight != null) return tidy(ex.suggested_weight);
   if (mode === "evolve" && ex.suggested_weight != null) return tidy(ex.suggested_weight);
   // Strength: the last working weight, so a deload week doesn't reset it (prev_weight can be the deload).
   const working = ex.working_weight ?? ex.prev_weight;

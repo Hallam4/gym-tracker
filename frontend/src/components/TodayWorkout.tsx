@@ -406,7 +406,10 @@ export default function TodayWorkout({ onActiveChange, active = true, startReque
         const exSets = [...(results[exercise.name] || Array.from({ length: MAX_SETS }, () => null))];
         exSets[setIndex] = null;
         results[exercise.name] = exSets;
-        return { ...prev, setResults: results };
+        // Its "reps left" answer belonged to the finished exercise: an undo takes it back too.
+        const rir = { ...(prev.rir ?? {}) };
+        delete rir[exercise.name];
+        return { ...prev, setResults: results, rir };
       });
     },
     [updateSessionState]

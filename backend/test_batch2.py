@@ -150,3 +150,26 @@ def test_bodyweight_exercises_are_not_reduced():
                                            mode="evolve", today="2026-12-30")
     assert r["reentry_percent"] is None and r["suggested_weight"] == "87.5"
     assert history.is_bodyweight("Hyperextension") and history.is_bodyweight("pull ups") and not history.is_bodyweight("Bench")
+
+
+# ── Batch 2 review fixes ────────────────────────────────────────────────────────────────────────
+
+def test_no_stall_while_building_back_after_a_break():
+    # 100x10 before the break, then back at 80, 82.5, 82.5, 85: getting stronger, not stalled
+    hist = rows(("2026-12-28", 85, [10, 10, 10]), ("2026-12-24", 82.5, [10, 10, 10]), ("2026-12-20", 82.5, [10, 10, 9]),
+                ("2026-12-16", 80, [10, 10, 10]), ("2026-06-01", 100, [10, 10, 10]), ("2026-05-25", 100, [10, 10, 10]))
+    r = cdp(hist, today="2026-12-30")
+    assert r["stall"] is None
+
+
+def test_time_off_counts_the_lift_in_any_workout():
+    # U1 Bench last done 22 Jun, but he benched in U2 on 18 Dec: not "back after time off"
+    hist = [make_row("2026-06-22", 90, [8, 8, 8], 3, day="Upper 1"), make_row("2026-12-18", 80, [3, 3, 3], 3, day="Upper 2")]
+    r = history.compute_double_progression("Bench", 8, 12, hist, current_target=10, mode="evolve", day_label="U1", today="2026-12-30")
+    assert r["reentry_percent"] is None
+    assert r["working_weight"] == 90.0  # the weight still comes from this workout's own history
+
+
+def test_small_increments_dont_leave_float_noise():
+    r = cdp(rows(("2026-12-28", 50.2, [12, 12, 12])), increment=0.1, today="2026-12-30")
+    assert r["suggested_weight"] == "50.3"
