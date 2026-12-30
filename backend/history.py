@@ -120,11 +120,14 @@ def append_workout(day: str, exercises: list[Exercise], workout_date: str | None
         sheets_client.append_rows(HISTORY_TAB, rows)
 
 
-def get_all_history() -> list[HistoryRow]:
-    """Read all history rows."""
+def get_all_history(strict: bool = False) -> list[HistoryRow]:
+    """Read all history rows. A failed read returns [] unless `strict` (then it raises): the
+    duplicate check before a save must not mistake a failed read for an empty sheet."""
     try:
         rows = sheets_client.fetch_tab(HISTORY_TAB)
     except Exception:
+        if strict:
+            raise
         return []
 
     if len(rows) <= 1:
@@ -220,10 +223,39 @@ def resolve_mode(mode_cell: str, rep_min: int, rep_max: int, is_amrap: bool) -> 
     return DEFAULT_MODE
 
 
+def _is_amrap_cell(val: str | None) -> bool:
+    """ "AMRAP", or the short "A" used in some Reps cells (case and spaces ignored)."""
+    return bool(val) and val.strip().upper() in ("AMRAP", "A")
+
+
+def is_amrap_exercise(reps: str | None, target: str | None) -> bool:
+    return _is_amrap_cell(reps) or _is_amrap_cell(target)
+
+
+def _rep_cell_parses(val: str | None) -> bool:
+    if not val or _is_amrap_cell(val):
+        return False
+    try:
+        if "-" in val:
+            lo, hi = val.split("-", 1)
+            int(lo), int(hi)
+        else:
+            int(val)
+        return True
+    except ValueError:
+        return False
+
+
+def reps_readable(reps: str | None, target: str | None) -> bool:
+    """False when neither cell is AMRAP or a number/range: the 8-12 default below is then a guess,
+    so the app flags the exercise and never writes back a weight for it."""
+    return is_amrap_exercise(reps, target) or _rep_cell_parses(reps) or _rep_cell_parses(target)
+
+
 def parse_rep_range(target: str | None, reps: str | None) -> tuple[int, int]:
     """Parse reps into (rep_min, rep_max). Target is a session hint, not the range."""
     for val in (reps, target):
-        if not val or val.upper() == "AMRAP":
+        if not val or _is_amrap_cell(val):
             continue
         try:
             if "-" in val:
@@ -245,8 +277,7 @@ _MODE_RANK = {"strength": 0, "evolve": 1, "volume": 2, "amrap": 3}
 def _structure_exercise_mode(ex: Exercise) -> str:
     """Resolve a Structure exercise's mode (mirrors main's session enrichment)."""
     rep_min, rep_max = parse_rep_range(ex.target, ex.reps)
-    is_amrap = bool(ex.reps and ex.reps.upper() == "AMRAP") or bool(ex.target and ex.target.upper() == "AMRAP")
-    return resolve_mode(ex.mode, rep_min, rep_max, is_amrap)
+    return resolve_mode(ex.mode, rep_min, rep_max, is_amrap_exercise(ex.reps, ex.target))
 
 
 def _resolve_modes(by_type: dict[str, list[Exercise]]) -> dict[str, str]:
@@ -611,6 +642,9 @@ def compute_double_progression(
         "suggested_target": suggested_target,
         "prev_sets": prev_sets,
         "prev_weight": prev_weight,
+        # The last working (non-deload) weight: where a strength card starts, so a deload week
+        # doesn't reset it (review, 30 Dec 2026). prev_weight can be the deload.
+        "working_weight": base_weight,
         "sessions_at_ceiling": sessions_at_ceiling,
     }
 
@@ -659,7 +693,9 @@ def append_completed_workout(day: str, exercises: list[CompletedExercise], is_de
     today = workout_date or date.today().isoformat()
     day_label = _CODE_TO_LABEL.get(day, day)  # U1 → Upper 1
 
-    existing = get_all_history()
+    # The duplicate check must see what is on the sheet now, not a cached copy.
+    sheets_client.invalidate(HISTORY_TAB)
+    existing = get_all_history(strict=True)
     existing_keys: set[tuple[str, str]] = set()
     for row in existing:
         existing_keys.add((row.date, row.exercise))

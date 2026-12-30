@@ -19,6 +19,7 @@ class Exercise(BaseModel):
     suggested_target: str | None = None
     prev_sets: list[int] | None = None
     prev_weight: float | None = None
+    working_weight: float | None = None  # last non-deload weight; a strength card starts here
     sessions_at_ceiling: int | None = None  # 0, 1, or 2
     rep_min: int | None = None
     rep_max: int | None = None
@@ -27,6 +28,7 @@ class Exercise(BaseModel):
     set_min: int = 0
     set_max: int = 0
     in_muscle_map: bool = True  # False: the muscle chart won't count it (no exact Muscle Map row)
+    reps_unreadable: bool = False  # True: the Reps/Target cells aren't a number, range or AMRAP
     rest_seconds: int = 0
 
 
@@ -124,6 +126,8 @@ class CompleteWorkoutRequest(BaseModel):
     day: str
     exercises: list[CompletedExercise]
     is_deload: bool = False
+    # The phone's date (YYYY-MM-DD) when the workout started; None or malformed -> the server's date.
+    date: str | None = None
 
 
 class HistorySession(BaseModel):

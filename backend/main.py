@@ -65,7 +65,8 @@ def _enrich_with_progression(session: WorkoutSession):
         rep_min, rep_max = history.parse_rep_range(ex.target, ex.reps)
         ex.rep_min = rep_min
         ex.rep_max = rep_max
-        ex.is_amrap = bool(ex.reps and ex.reps.upper() == "AMRAP") or bool(ex.target and ex.target.upper() == "AMRAP")
+        ex.is_amrap = history.is_amrap_exercise(ex.reps, ex.target)
+        ex.reps_unreadable = not history.reps_readable(ex.reps, ex.target)
 
         # Resolve progression mode (hybrid), set-range bounds, and rest timer.
         mode = history.resolve_mode(ex.mode, rep_min, rep_max, ex.is_amrap)
@@ -84,6 +85,7 @@ def _enrich_with_progression(session: WorkoutSession):
             ex.suggested_target = result["suggested_target"]
             ex.prev_sets = result["prev_sets"]
             ex.prev_weight = result["prev_weight"]
+            ex.working_weight = result["working_weight"]
             ex.sessions_at_ceiling = result["sessions_at_ceiling"]
 
 
@@ -126,7 +128,9 @@ async def complete_workout_new(req: CompleteWorkoutRequest):
     """Complete a workout — saves to History and optionally updates Structure weights."""
     try:
         from datetime import date as date_cls
-        today = date_cls.today().isoformat()
+        import re
+        # Dated by the phone when the workout started, so one past midnight keeps its day.
+        today = req.date if req.date and re.fullmatch(r"\d{4}-\d{2}-\d{2}", req.date) else date_cls.today().isoformat()
 
         # Build Exercise objects for summary computation
         summary_exercises = []
@@ -146,10 +150,12 @@ async def complete_workout_new(req: CompleteWorkoutRequest):
             ))
 
         summaries = history.compute_workout_summary(summary_exercises, today, day_label=req.day)
-        history.append_completed_workout(req.day, req.exercises, req.is_deload)
+        history.append_completed_workout(req.day, req.exercises, req.is_deload, workout_date=today)
 
-        # Update Structure weight/target if double-progression fires
+        # Update Structure weight/target if double-progression fires. Read the Structure fresh:
+        # a hand edit (inserted rows) since the cached read would put these writes in the wrong row.
         all_history = history.get_all_history()
+        sheets_client.invalidate(sheets_client.STRUCTURE_TAB)
         rows = sheets_client.fetch_tab(sheets_client.STRUCTURE_TAB)
         by_type = parser.parse_structure_tab(rows)
         structure_exercises = by_type.get(req.day, [])
@@ -166,8 +172,10 @@ async def complete_workout_new(req: CompleteWorkoutRequest):
                 target_col = j
 
         for struct_ex in structure_exercises:
+            if not history.reps_readable(struct_ex.reps, struct_ex.target):
+                continue  # the rep range would be a guess: never write a weight from it
             rep_min, rep_max = history.parse_rep_range(struct_ex.target, struct_ex.reps)
-            is_amrap = bool(struct_ex.reps and struct_ex.reps.upper() == "AMRAP") or bool(struct_ex.target and struct_ex.target.upper() == "AMRAP")
+            is_amrap = history.is_amrap_exercise(struct_ex.reps, struct_ex.target)
             mode = history.resolve_mode(struct_ex.mode, rep_min, rep_max, is_amrap)
             current_target = int(struct_ex.target) if struct_ex.target and struct_ex.target.isdigit() else rep_max
             result = history.compute_double_progression(struct_ex.name, rep_min, rep_max, all_history, current_target, mode=mode, day_label=req.day)
@@ -350,6 +358,7 @@ async def update_weight(exercise: str, weight: float | None = None, target: int 
     if weight is None and target is None and new_name is None:
         raise HTTPException(status_code=400, detail="Provide weight, target, and/or new_name")
     try:
+        sheets_client.invalidate(sheets_client.STRUCTURE_TAB)  # rows found in a stale read would be the wrong rows
         rows = sheets_client.fetch_tab(sheets_client.STRUCTURE_TAB)
         by_type = parser.parse_structure_tab(rows)
         header = rows[0]

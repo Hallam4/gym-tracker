@@ -111,6 +111,7 @@ def save_prehab_session(req: PrehabCompleteRequest) -> None:
     notes starting "=" as a formula, and could retype the Date cell so find_row_index misses it.
     """
     _ensure_prehab_tab()
+    sheets_client.invalidate(PREHAB_TAB)  # the row to overwrite must come from what is on the sheet now
     rows = sheets_client.fetch_tab(PREHAB_TAB)
     row = prehab_row(req)
     i = find_row_index(rows, req.date)
