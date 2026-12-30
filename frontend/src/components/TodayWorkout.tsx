@@ -12,7 +12,7 @@ import FloatingTimerDock from "./FloatingTimerDock";
 import { saveWorkout } from "../lib/workoutSave";
 import { startingWeight } from "../lib/workoutWeight";
 import { clearSession, latestInProgress, workoutDate } from "../lib/sessionStore";
-import { groupProgress, nextOpenGroup } from "../lib/cardFlow";
+import { FlowState, flowStep, groupProgress } from "../lib/cardFlow";
 
 const TYPES = ["U1", "L1", "U2", "L2", "Arm"] as const;
 const TYPE_LABELS: Record<string, string> = {
@@ -378,6 +378,13 @@ export default function TodayWorkout({ onActiveChange, active = true, startReque
     [timerSeconds, updateSessionState, session?.exercises, sessionState.setResults, initAudioCtx]
   );
 
+  const handleRirChange = useCallback(
+    (exercise: WorkoutSession["exercises"][0], rir: string) => {
+      updateSessionState((prev) => ({ ...prev, rir: { ...(prev.rir ?? {}), [exercise.name]: rir } }));
+    },
+    [updateSessionState]
+  );
+
   /** Reps fixed on a set already logged: update it only (no rest timer, no new set time). */
   const handleSetRepsChange = useCallback(
     (exercise: WorkoutSession["exercises"][0], setIndex: number, reps: number) => {
@@ -570,37 +577,24 @@ export default function TodayWorkout({ onActiveChange, active = true, startReque
   }, [startRequest?.at]);
 
   // The open card: the first unfinished exercise (or superset) opens; finishing its required sets
-  // folds it and opens the next. Manual opening and folding still work in between.
+  // opens the next, and the finished one folds once a set is logged there (lib/cardFlow.flowStep).
+  // Manual opening and folding still work in between.
   const groupsForFlow = groupExercises(mergedExercises).map((g) => ({ groupId: g.groupId, size: g.exercises.length }));
   const flow = groupProgress(groupsForFlow, progressMap);
   const flowSig = JSON.stringify(flow);
   const flowKey = `${selectedType}-${resetKey}`;
-  const autoOpenedFor = useRef<string | null>(null);
-  const wasDone = useRef<Map<number, boolean>>(new Map());
+  const flowState = useRef<FlowState | null>(null);
   useEffect(() => {
-    const gp = JSON.parse(flowSig) as typeof flow;
-    if (gp.length === 0 || gp.some((g) => !g.known)) return;
-    const isDone = (g: (typeof gp)[number]) => !(g.total > 0 && g.done < g.total);
-    if (autoOpenedFor.current !== flowKey) {
-      autoOpenedFor.current = flowKey;
-      wasDone.current = new Map(gp.map((g) => [g.groupId, isDone(g)]));
-      const first = nextOpenGroup(gp);
-      setExpandedGroups(first === null ? new Set() : new Set([first]));
-      return;
-    }
-    for (const g of gp) {
-      const done = isDone(g);
-      const before = wasDone.current.get(g.groupId);
-      wasDone.current.set(g.groupId, done);
-      if (done && before === false) {
-        const next = nextOpenGroup(gp, g.groupId);
-        setExpandedGroups((prev) => {
-          const s = new Set(prev);
-          s.delete(g.groupId);
-          if (next !== null) s.add(next);
-          return s;
-        });
-      }
+    const r = flowStep(flowState.current, flowKey, JSON.parse(flowSig) as typeof flow);
+    flowState.current = r.state;
+    if (r.reset) setExpandedGroups(new Set(r.open));
+    else if (r.open.length || r.close.length) {
+      setExpandedGroups((prev) => {
+        const next = new Set(prev);
+        r.close.forEach((id) => next.delete(id));
+        r.open.forEach((id) => next.add(id));
+        return next;
+      });
     }
   }, [flowSig, flowKey]);
 
@@ -806,6 +800,8 @@ export default function TodayWorkout({ onActiveChange, active = true, startReque
                 onSetComplete={(setIdx, reps) => handleSetComplete(ex, setIdx, reps)}
                 onSetUndo={(setIdx) => handleSetUndo(ex, setIdx)}
                 onSetRepsChange={(setIdx, reps) => handleSetRepsChange(ex, setIdx, reps)}
+                rir={sessionState.rir?.[ex.name] ?? ""}
+                onRirChange={(v) => handleRirChange(ex, v)}
                 onSetTimeCapture={(setIdx, time) => handleSetTimeCapture(ex, setIdx, time)}
                 initialSetTimes={sessionState.setTimes[ex.name]}
                 onWeightChange={(w) => handleWeightChange(ex, w)}
@@ -887,6 +883,7 @@ export default function TodayWorkout({ onActiveChange, active = true, startReque
                   .slice(0, 4)
                   .map((t) => (t !== null ? String(t) : "")),
                 notes: ex.notes,
+                rir: sessionState.rir?.[ex.name] ?? "",
               }));
             completeMutation.mutate({
               type: selectedType,

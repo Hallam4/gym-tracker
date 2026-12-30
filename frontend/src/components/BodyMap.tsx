@@ -100,13 +100,13 @@ export default function BodyMap() {
           <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: BODY_COLOR }} /> None
         </span>
         <span className="flex items-center gap-1">
-          <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: TIER_COLORS[0] }} /> Low
+          <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: TIER_COLORS[0] }} /> Under 6 sets
         </span>
         <span className="flex items-center gap-1">
-          <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: TIER_COLORS[1] }} /> Mid
+          <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: TIER_COLORS[1] }} /> 6-9
         </span>
         <span className="flex items-center gap-1">
-          <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: TIER_COLORS[2] }} /> High
+          <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: TIER_COLORS[2] }} /> 10+ (target 10-20)
         </span>
       </div>
 

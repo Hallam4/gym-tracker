@@ -175,3 +175,9 @@ def test_no_note_is_an_empty_string():
     from test_history import make_row
     r = history.compute_double_progression("Bench", 8, 12, [make_row("2026-01-05", 80, [8, 8, 8], 3)], current_target=10)
     assert r["prev_notes"] == ""
+
+
+def test_the_note_drops_the_deload_marker():
+    from test_history import make_row
+    r = history.compute_double_progression("Bench", 8, 12, [make_row("2026-01-05", 60, [8, 8, 8], 3, notes="[DELOAD] back week")], current_target=10)
+    assert r["prev_notes"] == "back week"

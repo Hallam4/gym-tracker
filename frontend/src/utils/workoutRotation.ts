@@ -1,3 +1,5 @@
+import { workoutDate } from "../lib/sessionStore";
+
 export const ROTATION = ["U1", "L1", "U2", "L2"] as const;
 
 const LABEL_TO_CODE: Record<string, string> = {
@@ -20,7 +22,7 @@ const CODE_TO_LABEL: Record<string, string> = {
  * first), with the days since. Arms never counts. 29 Dec review: the old "day after the last one"
  * rule let L2 slip to 4 of his last 60 sessions. Ties go in rotation order.
  */
-export function getNextWorkoutType(sessions: { date: string; day: string }[], today: string = new Date().toISOString().slice(0, 10)): {
+export function getNextWorkoutType(sessions: { date: string; day: string }[], today: string = workoutDate(null, Date.now())): {
   code: string;
   label: string;
   daysSince: number | null;

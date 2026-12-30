@@ -106,9 +106,11 @@ def _compute_volume_for_rows(
     rows: list[HistoryRow],
     muscle_map: dict[str, dict[str, float]],
 ) -> tuple[dict[str, float], list[str]]:
-    """Compute per-muscle tonnage from history rows.
+    """Hard sets per muscle from history rows: each logged set counts once, times the muscle's
+    Muscle Map weight (primary 1.0, secondary e.g. 0.3). Was reps x kg, which let bodyweight
+    moves logged at ~90 kg outrank everything (29 Dec review).
 
-    Returns (muscle_volumes, unmapped_exercises).
+    Returns (muscle_sets, unmapped_exercises).
     """
     volumes: dict[str, float] = {m: 0.0 for m in ALL_MUSCLES}
     unmapped: set[str] = set()
@@ -118,20 +120,16 @@ def _compute_volume_for_rows(
             unmapped.add(row.exercise)
             continue
 
-        weight = history._parse_weight(row.weight)
-        set_reps = [
-            history._parse_reps(s)
-            for s in [row.set1, row.set2, row.set3, row.set4, row.set5]
-            if s
-        ]
-        total_reps = sum(set_reps)
-        if total_reps == 0 or weight == 0:
+        hard_sets = sum(
+            1 for s in [row.set1, row.set2, row.set3, row.set4, row.set5]
+            if s and history._parse_reps(s) > 0
+        )
+        if hard_sets == 0:
             continue
 
-        exercise_tonnage = total_reps * weight
         for muscle, muscle_weight in muscle_map[row.exercise].items():
             if muscle in volumes:
-                volumes[muscle] += exercise_tonnage * muscle_weight
+                volumes[muscle] += hard_sets * muscle_weight
 
     return volumes, sorted(unmapped)
 
@@ -163,6 +161,21 @@ def _get_weekly_volumes(
         volumes, _ = _compute_volume_for_rows(week_rows, muscle_map)
         result[wk] = volumes
     return result
+
+
+# Hard sets a week per muscle: under 6 low, 6-9 building, 10+ in the 10-20 target band.
+TARGET_SETS_LOW = 6
+TARGET_SETS = 10
+
+
+def tier_for_sets(sets: float) -> int:
+    if sets <= 0:
+        return 0
+    if sets < TARGET_SETS_LOW:
+        return 1
+    if sets < TARGET_SETS:
+        return 2
+    return 3
 
 
 def _compute_percentile_and_tier(
@@ -258,9 +271,8 @@ def get_week_volume(target_date: date | None = None) -> dict:
             if vol > 0:
                 hist_values.append(vol)
 
-        percentile, tier = _compute_percentile_and_tier(
-            current_volumes.get(muscle, 0.0), hist_values
-        )
+        # Fixed bands against the 10-20 hard sets a week target (no longer ranked against his own past).
+        percentile, tier = None, tier_for_sets(current_volumes.get(muscle, 0.0))
 
         muscles[muscle] = {
             "volume": round(current_volumes.get(muscle, 0.0), 1),
@@ -321,7 +333,7 @@ def get_muscle_history(muscle: str, weeks: int = 12) -> dict:
     for wk in week_keys:
         year, week_num = wk
         vol = all_volumes.get(wk, {}).get(muscle, 0.0)
-        _, tier = _compute_percentile_and_tier(vol, hist_values)
+        tier = tier_for_sets(vol)
         entries.append({
             "week": f"{year}-W{week_num:02d}",
             "volume": round(vol, 1),

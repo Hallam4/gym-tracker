@@ -13,6 +13,7 @@ export interface SessionState {
   timerRunning: boolean;
   restTimerEnd?: number | null; // absolute timestamp (ms) when rest countdown expires
   sessionStartedAt?: number | null; // wall-clock (epoch ms) anchor for set timestamps
+  rir?: Record<string, string>; // reps left in the tank after the last set, by exercise name
 }
 
 export const EMPTY_STATE: SessionState = {
@@ -93,7 +94,7 @@ export function readSession(s: Store, type: string, now: number): SessionState |
 
 /** What he logged: sets, weights, notes, set times. The clock and rest timer don't count as a change. */
 const logged = (st: SessionState): string =>
-  JSON.stringify([st.setResults, st.weights, st.notes, st.setTimes, st.sessionStartedAt ?? null]);
+  JSON.stringify([st.setResults, st.weights, st.notes, st.setTimes, st.sessionStartedAt ?? null, st.rir ?? {}]);
 
 /**
  * Save `state`. Its age (`updatedAt`) moves only when what he logged changed, so the clock ticking,

@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, type PREntry } from "../api/gym";
 import { fmtDate } from "../utils/formatDate";
 import { ROTATION, getNextWorkoutType } from "../utils/workoutRotation";
+import { workoutDate } from "../lib/sessionStore";
 import StreakDashboard from "./StreakDashboard";
 import BodyMap from "./BodyMap";
 import InactivityNudge from "./InactivityNudge";
@@ -35,7 +36,8 @@ export default function HomeDashboard({ onNavigate, onStartWorkout }: Props) {
     })),
   });
 
-  const today = new Date().toISOString().slice(0, 10);
+  // The phone's date: workouts are saved under it now (not the UTC date).
+  const today = workoutDate(null, Date.now());
   const workoutDates = streakData?.streaks.workout_dates ?? [];
   const lastWorkoutDate = workoutDates[workoutDates.length - 1];
   const daysSinceLastWorkout = lastWorkoutDate

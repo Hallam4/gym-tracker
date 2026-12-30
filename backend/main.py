@@ -79,7 +79,11 @@ def _enrich_with_progression(session: WorkoutSession):
         ex.rest_seconds = history.REST_BY_MODE.get(mode, 240)
 
         current_target = int(ex.target) if ex.target and ex.target.isdigit() else rep_max
-        result = history.compute_double_progression(ex.name, rep_min, rep_max, all_history, current_target, mode=mode, day_label=session.day)
+        from datetime import date as _date
+        result = history.compute_double_progression(
+            ex.name, rep_min, rep_max, all_history, current_target, mode=mode, day_label=session.day,
+            today=_date.today().isoformat(), increment=ex.increment or history.DEFAULT_INCREMENT,
+        )
         if result:
             ex.suggested_weight = result["suggested_weight"]
             ex.suggested_target = result["suggested_target"]
@@ -87,6 +91,9 @@ def _enrich_with_progression(session: WorkoutSession):
             ex.prev_weight = result["prev_weight"]
             ex.working_weight = result["working_weight"]
             ex.prev_notes = result["prev_notes"]
+            ex.reentry_percent = result["reentry_percent"]
+            ex.reentry_weeks = result["reentry_weeks"]
+            ex.stall = result["stall"]
             ex.sessions_at_ceiling = result["sessions_at_ceiling"]
 
 
@@ -179,7 +186,10 @@ async def complete_workout_new(req: CompleteWorkoutRequest):
             is_amrap = history.is_amrap_exercise(struct_ex.reps, struct_ex.target)
             mode = history.resolve_mode(struct_ex.mode, rep_min, rep_max, is_amrap)
             current_target = int(struct_ex.target) if struct_ex.target and struct_ex.target.isdigit() else rep_max
-            result = history.compute_double_progression(struct_ex.name, rep_min, rep_max, all_history, current_target, mode=mode, day_label=req.day)
+            result = history.compute_double_progression(
+                struct_ex.name, rep_min, rep_max, all_history, current_target, mode=mode, day_label=req.day,
+                increment=struct_ex.increment or history.DEFAULT_INCREMENT,
+            )
             if not result:
                 continue
             # Only evolve auto-writes back. strength is suggest-only; volume/amrap

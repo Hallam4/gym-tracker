@@ -21,6 +21,13 @@ export interface Exercise {
   working_weight?: number | null;
   /** The note from the last session of this exercise. */
   prev_notes?: string | null;
+  /** The weight jump for this exercise (Structure "Increment"); 2.5 kg when absent. */
+  increment?: number | null;
+  /** First session back after 3+ weeks off: the % of the last working weight it starts at. */
+  reentry_percent?: number | null;
+  reentry_weeks?: number | null;
+  /** "below_min" (short of the minimum reps twice) or "flat" (no gain in 4 sessions). */
+  stall?: "below_min" | "flat" | null;
   sessions_at_ceiling?: number | null;
   rep_min?: number | null;
   rep_max?: number | null;
@@ -149,6 +156,8 @@ export interface CompletedExercise {
   set_results: string[];
   rest_times: string[];
   notes: string;
+  /** Reps left in the tank after the last set: "0" | "1" | "2" | "3+" | "". */
+  rir?: string;
 }
 
 export interface CompleteWorkoutRequest {

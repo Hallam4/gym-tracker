@@ -12,6 +12,17 @@ def _safe_get(row: list[str], idx: int) -> str:
     return ""
 
 
+def _increment(row: list[str], col: int | None) -> float | None:
+    """A positive number in the Increment cell, else None (the 2.5 kg default applies)."""
+    if col is None:
+        return None
+    try:
+        v = float(_safe_get(row, col).replace("kg", "").strip())
+    except ValueError:
+        return None
+    return v if v > 0 else None
+
+
 def parse_structure_tab(rows: list[list[str]]) -> dict[str, list[Exercise]]:
     """Parse the Structure tab into a dict mapping type code to exercise list.
 
@@ -39,6 +50,8 @@ def parse_structure_tab(rows: list[list[str]]) -> dict[str, list[Exercise]]:
     target_col = col_map.get("target", 5)
     notes_col = col_map.get("notes", 6)
     mode_col = col_map.get("mode")  # optional; absent -> mode inferred downstream
+    increment_col = col_map.get("increment")  # optional; the weight jump for that exercise
+
 
     result: dict[str, list[Exercise]] = {}
     current_type = ""
@@ -87,6 +100,7 @@ def parse_structure_tab(rows: list[list[str]]) -> dict[str, list[Exercise]]:
             sheet_row=i,
             superset_group=superset_group,
             mode=_safe_get(row, mode_col) if mode_col is not None else "",
+            increment=_increment(row, increment_col),
         )
 
         if current_type not in result:

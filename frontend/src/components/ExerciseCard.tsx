@@ -24,6 +24,9 @@ interface Props {
   onSetUndo?: (setIndex: number) => void;
   /** Reps changed on a set already logged: no new set, so no rest timer and no new set time. */
   onSetRepsChange?: (setIndex: number, reps: number) => void;
+  /** Reps left in the tank after the last set ("0", "1", "2", "3+", or "" for not said). */
+  rir?: string;
+  onRirChange?: (rir: string) => void;
   onSetTimeCapture?: (setIndex: number, time: number | null) => void;
   onWeightChange: (weight: string) => void;
   onNotesChange?: (notes: string) => void;
@@ -45,6 +48,8 @@ export default function ExerciseCard({
   onSetComplete,
   onSetUndo,
   onSetRepsChange,
+  rir = "",
+  onRirChange,
   onSetTimeCapture,
   onWeightChange,
   onNotesChange,
@@ -124,9 +129,14 @@ export default function ExerciseCard({
     };
   }, []);
 
+  // The ± jump: the exercise's own Increment (sheet), else 2.5 kg.
+  const step = exercise.increment && exercise.increment > 0 ? exercise.increment : 2.5;
+
   // Typing a weight: same rules as Prehab's box. The draft starts empty on focus (the weight shows as
   // the placeholder) so iOS can't append to it; tapping away untyped keeps the weight.
   const [weightDraft, setWeightDraft] = useState<string | null>(null);
+  const weightInputRef = useRef<HTMLInputElement>(null);
+  const setButtonRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const commitTypedWeight = useCallback(() => {
     if (weightDraft === null) return;
     const next = commitWeight(weightDraft, localWeight);
@@ -140,6 +150,8 @@ export default function ExerciseCard({
   const adjustWeight = useCallback(
     (delta: number) => {
       const base = weightDraft !== null ? commitWeight(weightDraft, localWeight) : localWeight;
+      // If iOS kept the box focused, the next digit would append to the stepped weight: let it go.
+      if (weightDraft !== null) weightInputRef.current?.blur();
       setWeightDraft(null);
       const current = parseFloat(base) || 0;
       const newWeight = String(Math.max(0, Math.round((current + delta) * 100) / 100));
@@ -162,6 +174,8 @@ export default function ExerciseCard({
       onSetTimeCapture?.(setIndex, null);
       setCompletedSets(newSets);
       setSetTimes(newTimes);
+      // The Undo row goes away: keep focus on that set's button rather than dropping it to the page.
+      requestAnimationFrame(() => setButtonRefs.current[setIndex]?.focus());
     },
     [completedSets, setTimes, onSetUndo, onSetTimeCapture]
   );
@@ -283,6 +297,22 @@ export default function ExerciseCard({
                   Not in Muscle Map<span className="sr-only">: this exercise won't count in the muscle chart</span>
                 </span>
               )}
+              {/* First session back after time off: a lighter start (backend reentry) */}
+              {exercise.reentry_percent != null && (
+                <span className="text-xs bg-blue-900/40 text-blue-300 px-1.5 py-0.5 rounded">
+                  Back after {exercise.reentry_weeks} weeks: {exercise.reentry_percent}%
+                  <span className="sr-only"> of your last working weight, to ease back in</span>
+                </span>
+              )}
+              {/* Stalled: advice only, nothing changes on its own */}
+              {exercise.stall && (
+                <span className="text-xs bg-amber-900/40 text-amber-300 px-1.5 py-0.5 rounded">
+                  Stalled: try 10% lighter or a swap
+                  <span className="sr-only">
+                    {exercise.stall === "below_min" ? ", short of the minimum reps two sessions running" : ", no gain over the last 4 sessions"}
+                  </span>
+                </span>
+              )}
               {/* The sheet's Reps cell isn't a number, a range or AMRAP: the range shown is a guess, and no weight is written back */}
               {exercise.reps_unreadable && (
                 <span className="text-xs bg-amber-900/40 text-amber-300 px-1.5 py-0.5 rounded">
@@ -355,15 +385,18 @@ export default function ExerciseCard({
           <fieldset className="flex items-center justify-center gap-4 mb-4 border-0 p-0 m-0">
             <legend className="sr-only">Weight for {exercise.name}</legend>
             <button
-              onClick={() => adjustWeight(-2.5)}
-              aria-label={`Decrease weight by 2.5kg for ${exercise.name}`}
+              onClick={() => adjustWeight(-step)}
+              aria-label={`Decrease weight by ${step}kg for ${exercise.name}`}
               className="w-12 h-12 rounded-full bg-gray-800 text-white text-lg font-bold touch-target flex items-center justify-center hover:bg-gray-700 active:scale-90 transition-all duration-150 ring-1 ring-gray-700/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               -
             </button>
-            <div className="text-center" aria-live="polite">
+            <div className="text-center">
+              {/* Announced on a change; not the box itself, which would read out every keystroke */}
+              <span className="sr-only" aria-live="polite">{weightDraft === null ? `${localWeight} kg` : ""}</span>
               <div className="flex items-baseline justify-center gap-1">
                 <input
+                  ref={weightInputRef}
                   type="text"
                   inputMode="decimal"
                   value={weightDraft ?? localWeight}
@@ -387,8 +420,8 @@ export default function ExerciseCard({
               )}
             </div>
             <button
-              onClick={() => adjustWeight(2.5)}
-              aria-label={`Increase weight by 2.5kg for ${exercise.name}`}
+              onClick={() => adjustWeight(step)}
+              aria-label={`Increase weight by ${step}kg for ${exercise.name}`}
               className="w-12 h-12 rounded-full bg-gray-800 text-white text-lg font-bold touch-target flex items-center justify-center hover:bg-gray-700 active:scale-90 transition-all duration-150 ring-1 ring-gray-700/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               +
@@ -455,11 +488,13 @@ export default function ExerciseCard({
               return (
                 <div key={i} className="text-center">
                   <button
+                    ref={(el) => { setButtonRefs.current[i] = el; }}
+                    aria-pressed={isDone ? activeSetIndex === i : undefined}
                     onClick={() => handleSetTap(i)}
                     aria-label={ariaLabel}
                     className={`set-btn w-full h-12 rounded-lg font-bold text-lg touch-target transition-all duration-200 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${btnClass} ${
                       justCompleted === i ? "animate-pop" : ""
-                    }`}
+                    } ${isDone && activeSetIndex === i ? "ring-2 ring-white/70 ring-offset-2 ring-offset-gray-900" : ""}`}
                   >
                     {label}
                   </button>
@@ -504,6 +539,26 @@ export default function ExerciseCard({
               >
                 Undo
               </button>
+            </div>
+          )}
+
+          {/* Reps left in the tank, once the required sets are done (optional): 0 holds the weight
+              next time; 3+ counts as ready to go up. Tap the chosen one again to clear it. */}
+          {allDone && !isSkipped && onRirChange && (
+            <div className="flex items-center justify-center gap-1.5 mt-3" role="group" aria-label="Reps left in the tank after your last set">
+              <span className="text-xs text-gray-400 mr-1">Reps left?</span>
+              {["0", "1", "2", "3+"].map((v) => (
+                <button
+                  key={v}
+                  onClick={() => onRirChange(rir === v ? "" : v)}
+                  aria-pressed={rir === v}
+                  className={`min-w-[44px] h-10 px-2 rounded-xl text-sm font-semibold touch-target transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    rir === v ? "bg-blue-600 text-white" : "bg-gray-800 text-gray-300 ring-1 ring-gray-700/50"
+                  }`}
+                >
+                  {v}
+                </button>
+              ))}
             </div>
           )}
 

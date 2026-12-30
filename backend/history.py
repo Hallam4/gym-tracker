@@ -10,14 +10,26 @@ HISTORY_TAB = "History"
 HISTORY_HEADER = [
     "Date", "Day", "Exercise", "Weight", "Sets",
     "Set 1", "Set 2", "Set 3", "Set 4", "Set 5",
-    "Rest 1", "Rest 2", "Rest 3", "Rest 4", "Notes",
+    "Rest 1", "Rest 2", "Rest 3", "Rest 4", "Notes", "RIR",
 ]
+RIR_COL = 15  # added 30 Dec 2026 as the last column: older rows simply have it blank
 
 # Consecutive working sessions at the rep ceiling required before suggesting a
 # weight increase. 1 = classic single-session double progression (bump as soon
 # as you hit the top of the range on all prescribed sets). Raise to 2+ to
 # require confirmation across sessions.
 CONFIRMATION_SESSIONS = 1
+DEFAULT_INCREMENT = 2.5  # kg; a Structure 'Increment' cell overrides it per exercise
+REENTRY_DAYS = 21  # more than this off: the first session back starts at ~90%
+REENTRY_LONG_DAYS = 56  # more than this off: ~80%
+# Exercises whose Weight cell is his bodyweight (typed as a number, e.g. 87.5): never reduced on a
+# return from time off, since a lighter "weight" means nothing for them.
+BODYWEIGHT_EXERCISES = {"ring row", "hyperextension", "pullup", "pull ups", "pull up", "chin", "chin up",
+                        "leg raise", "lying leg raise", "crunch", "dip", "dips"}
+
+
+def is_bodyweight(name: str) -> bool:
+    return name.strip().lower() in BODYWEIGHT_EXERCISES
 
 # --- Progression modes (Tier 1) -------------------------------------------
 # A per-exercise strategy: how the exercise progresses and how the rest timer
@@ -154,6 +166,7 @@ def get_all_history(strict: bool = False) -> list[HistoryRow]:
                 rest3=_safe_get(row, 12),
                 rest4=_safe_get(row, 13),
                 notes=_safe_get(row, 14),
+                rir=_safe_get(row, RIR_COL),
             )
         )
     return result
@@ -523,6 +536,8 @@ def compute_double_progression(
     current_target: int | None = None,
     mode: str = DEFAULT_MODE,
     day_label: str | None = None,
+    today: str | None = None,
+    increment: float = DEFAULT_INCREMENT,
 ) -> dict | None:
     """Compute suggested weight/target for an exercise from its history.
 
@@ -542,6 +557,15 @@ def compute_double_progression(
     a short code (U1/Arm) and the stored long label (Upper 1/Arms). When omitted,
     all sessions for the exercise are pooled (legacy behaviour).
     Returns None if no history exists (use sheet defaults).
+
+    30 Dec 2026 additions:
+      - `today`: after 3+ weeks off (8+), the first session back starts at about 90% (80%) of the
+        last working weight, rounded to the nearest increment, with no increase (reentry_*).
+      - `increment`: the weight jump (the Structure Increment cell; default 2.5 kg).
+      - Reps left in the tank on the latest session: "0" holds the weight and target; "3+" with
+        rep_min reached on the required sets counts as ready to go up.
+      - stall: "below_min" (the last 2 working sessions short of rep_min) or "flat" (no e1RM gain
+        over the last 4 working sessions), for evolve/strength, never on a first session back.
     """
     name_lower = exercise_name.lower()
     matching = [r for r in history_rows if r.exercise.lower() == name_lower]
@@ -575,6 +599,7 @@ def compute_double_progression(
             "reps": set_reps,
             "weight": weight,
             "notes": row.notes,
+            "rir": (row.rir or "").strip(),
             "set_min": set_min,
             "set_max": set_max,
         })
@@ -609,9 +634,15 @@ def compute_double_progression(
     # Count consecutive working sessions at ceiling (>= set_min sets hit rep_max,
     # bonus sets beyond set_max ignored), judged per-session against the Sets
     # prescription in force at the time.
+    latest_rir = working_sessions[0].get("rir", "")
     sessions_at_ceiling = 0
-    for sess in working_sessions:
-        if _sets_at_ceiling(sess["reps"], sess["set_min"], sess["set_max"], rep_max):
+    for i, sess in enumerate(working_sessions):
+        at_ceiling = _sets_at_ceiling(sess["reps"], sess["set_min"], sess["set_max"], rep_max)
+        if i == 0 and latest_rir == "0":
+            at_ceiling = False  # a grinder: hold the weight even at the top of the range
+        elif i == 0 and latest_rir == "3+" and _sets_at_ceiling(sess["reps"], sess["set_min"], sess["set_max"], rep_min):
+            at_ceiling = True  # 3+ left in the tank: the weight is light, go up
+        if at_ceiling:
             sessions_at_ceiling += 1
         else:
             break
@@ -620,12 +651,39 @@ def compute_double_progression(
     if current_target is None:
         current_target = rep_max
 
-    if mode in ("volume", "amrap"):
+    # Back after time off: the first session back starts lighter (amrap is bodyweight: untouched).
+    reentry_percent = reentry_weeks = None
+    if today and mode != "amrap" and base_weight > 0 and not is_bodyweight(exercise_name):
+        try:
+            gap = (date.fromisoformat(today) - date.fromisoformat(prev["date"])).days
+        except ValueError:
+            gap = 0
+        if gap > REENTRY_LONG_DAYS:
+            reentry_percent = 80
+        elif gap > REENTRY_DAYS:
+            reentry_percent = 90
+        if reentry_percent is not None:
+            reentry_weeks = gap // 7
+            step = increment if increment > 0 else DEFAULT_INCREMENT
+            base_weight = max(0.0, round(base_weight * reentry_percent / 100 / step) * step)  # nearest step
+            sessions_at_ceiling = 0
+
+    stall = None
+    if reentry_percent is None and mode in ("evolve", "strength"):
+        stall = _stall_reason(working_sessions, rep_min)
+
+    if reentry_percent is not None:
+        suggested_weight = str(base_weight) if base_weight > 0 else None
+        suggested_target = str(current_target)
+    elif mode in ("volume", "amrap"):
         # Log-only modes: hold the working weight, no target evolution.
         suggested_weight = str(base_weight) if base_weight > 0 else None
         suggested_target = str(current_target)
+    elif latest_rir == "0":
+        suggested_weight = str(base_weight) if base_weight > 0 else None
+        suggested_target = str(current_target)
     elif sessions_at_ceiling >= CONFIRMATION_SESSIONS:
-        suggested_weight = str(base_weight + 2.5)
+        suggested_weight = str(base_weight + increment)
         suggested_target = str(rep_min)
     else:
         suggested_weight = str(base_weight) if base_weight > 0 else None
@@ -646,9 +704,32 @@ def compute_double_progression(
         # doesn't reset it (review, 30 Dec 2026). prev_weight can be the deload.
         "working_weight": base_weight,
         # What he noted last time (seat notch, bench hole...), shown on the card next to "Last:".
-        "prev_notes": (prev.get("notes") or "").strip(),
+        "prev_notes": (prev.get("notes") or "").replace("[DELOAD]", "").strip(),
         "sessions_at_ceiling": sessions_at_ceiling,
+        "reentry_percent": reentry_percent,
+        "reentry_weeks": reentry_weeks,
+        "stall": stall,
     }
+
+
+def _e1rm(weight: float, reps: list[int]) -> float:
+    """Best estimated 1RM of a session (Epley)."""
+    return max((weight * (1 + r / 30) for r in reps if r > 0), default=0.0)
+
+
+def _stall_reason(working_sessions: list[dict], rep_min: int) -> str | None:
+    """'below_min': the last 2 working sessions each had fewer than the required sets at rep_min.
+    'flat': the best e1RM of the last 4 working sessions is no better than the one before them."""
+    def short(s: dict) -> bool:
+        need = s["set_min"] or len(s["reps"]) or 1
+        return sum(1 for r in s["reps"] if r >= rep_min) < need
+    if len(working_sessions) >= 2 and all(short(s) for s in working_sessions[:2]):
+        return "below_min"
+    if len(working_sessions) >= 5:
+        recent = max(_e1rm(s["weight"], s["reps"]) for s in working_sessions[:4])
+        if recent <= _e1rm(working_sessions[4]["weight"], working_sessions[4]["reps"]):
+            return "flat"
+    return None
 
 
 def get_history_sessions(type_filter: str | None = None, limit: int = 50, offset: int = 0) -> list[HistorySession]:
@@ -698,6 +779,10 @@ def append_completed_workout(day: str, exercises: list[CompletedExercise], is_de
     # The duplicate check must see what is on the sheet now, not a cached copy.
     sheets_client.invalidate(HISTORY_TAB)
     existing = get_all_history(strict=True)
+    # The RIR column was added later: name it in the header the first time it's needed.
+    header = (sheets_client.fetch_tab(HISTORY_TAB) or [[]])[0]
+    if len(header) <= RIR_COL or header[RIR_COL] != "RIR":
+        sheets_client.write_cells(HISTORY_TAB, [{"row": 0, "col": RIR_COL, "value": "RIR"}])
     existing_keys: set[tuple[str, str]] = set()
     for row in existing:
         existing_keys.add((row.date, row.exercise))
@@ -720,6 +805,7 @@ def append_completed_workout(day: str, exercises: list[CompletedExercise], is_de
             *[s if s else "" for s in (ex.set_results + [""] * 5)[:5]],
             *[r if r else "" for r in (ex.rest_times + [""] * 4)[:4]],
             notes,
+            ex.rir or "",
         ]
         rows.append(row)
 

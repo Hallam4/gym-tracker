@@ -58,7 +58,7 @@ export default function MuscleDrawer({ muscle, currentVolume, percentile, onClos
 
   const chartData = data?.weeks.map((w) => ({
     week: w.week.replace(/^\d{4}-W/, "W"),
-    volume: Math.round(w.volume),
+    volume: Math.round(w.volume * 10) / 10, // hard sets (fractional for secondary muscles)
   })) ?? [];
 
   // Compute trend vs prior 4 weeks
@@ -102,7 +102,8 @@ export default function MuscleDrawer({ muscle, currentVolume, percentile, onClos
         {/* Stats row */}
         <div className="flex items-center gap-3 mb-4 text-sm">
           <span className="text-gray-400">
-            This week: <span className="text-white font-medium">{Math.round(currentVolume).toLocaleString()}kg</span>
+            This week: <span className="text-white font-medium">{(Math.round(currentVolume * 10) / 10).toLocaleString()} hard sets</span>
+            <span className="text-gray-500"> · target 10-20</span>
           </span>
           {percentile !== null && (
             <span className="text-violet-400 font-medium">{percentile}th percentile</span>
@@ -129,7 +130,7 @@ export default function MuscleDrawer({ muscle, currentVolume, percentile, onClos
                   tick={{ fontSize: 10, fill: "#6b7280" }}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(v: number) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)}
+                  tickFormatter={(v: number) => String(v)}
                 />
                 <Tooltip
                   contentStyle={{
@@ -139,7 +140,7 @@ export default function MuscleDrawer({ muscle, currentVolume, percentile, onClos
                     fontSize: "12px",
                   }}
                   labelStyle={{ color: "#9ca3af" }}
-                  formatter={(value: number) => [`${value.toLocaleString()}kg`, "Volume"]}
+                  formatter={(value: number) => [`${value.toLocaleString()} sets`, "Hard sets"]}
                 />
                 <Area
                   type="monotone"

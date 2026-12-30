@@ -25,3 +25,39 @@ describe("which exercise is open", () => {
     expect(nextOpenGroup(gp, 2)).toBe(1); // wraps to an earlier unfinished one
   });
 });
+
+import { flowStep } from "./cardFlow";
+
+describe("flowStep: opening and folding as he logs", () => {
+  const g = (groupId: number, done: number, total: number) => ({ groupId, done, total, known: true });
+  it("opens the first unfinished exercise when the workout loads", () => {
+    const r = flowStep(null, "U1-0", [g(0, 0, 3), g(1, 0, 4)]);
+    expect(r).toMatchObject({ reset: true, open: [0], close: [] });
+  });
+  it("finishing one opens the next but keeps it open, so its last set can still be fixed", () => {
+    let r = flowStep(null, "U1-0", [g(0, 2, 3), g(1, 0, 4)]);
+    r = flowStep(r.state, "U1-0", [g(0, 3, 3), g(1, 0, 4)]);
+    expect(r).toMatchObject({ reset: false, open: [1], close: [] });
+  });
+  it("it folds once a set is logged on the next one", () => {
+    let r = flowStep(null, "U1-0", [g(0, 2, 3), g(1, 0, 4)]);
+    r = flowStep(r.state, "U1-0", [g(0, 3, 3), g(1, 0, 4)]);
+    r = flowStep(r.state, "U1-0", [g(0, 3, 3), g(1, 1, 4)]);
+    expect(r).toMatchObject({ open: [], close: [0] });
+  });
+  it("an optional extra set on the finished one doesn't fold it", () => {
+    let r = flowStep(null, "U1-0", [g(0, 2, 3), g(1, 0, 4)]);
+    r = flowStep(r.state, "U1-0", [g(0, 3, 3), g(1, 0, 4)]);
+    r = flowStep(r.state, "U1-0", [g(0, 4, 3), g(1, 0, 4)]);
+    expect(r).toMatchObject({ open: [], close: [] });
+  });
+  it("waits while any card hasn't reported", () => {
+    const r = flowStep(null, "U1-0", [g(0, 0, 3), { groupId: 1, done: 0, total: 0, known: false }]);
+    expect(r).toMatchObject({ state: null, open: [], close: [], reset: false });
+  });
+  it("a new workout or a reset starts over", () => {
+    const r1 = flowStep(null, "U1-0", [g(0, 3, 3), g(1, 0, 4)]);
+    const r2 = flowStep(r1.state, "U1-1", [g(0, 0, 3), g(1, 0, 4)]);
+    expect(r2).toMatchObject({ reset: true, open: [0] });
+  });
+});

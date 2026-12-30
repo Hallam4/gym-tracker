@@ -21,6 +21,10 @@ class Exercise(BaseModel):
     prev_weight: float | None = None
     working_weight: float | None = None  # last non-deload weight; a strength card starts here
     prev_notes: str | None = None  # the note from the last session of this exercise
+    increment: float | None = None  # optional Structure 'Increment' cell: the weight jump (default 2.5)
+    reentry_percent: int | None = None  # first session back after 3+ weeks off: the % of the last working weight
+    reentry_weeks: int | None = None  # weeks since this exercise was last done (when reentry_percent is set)
+    stall: str | None = None  # 'below_min' or 'flat' when the lift has stalled
     sessions_at_ceiling: int | None = None  # 0, 1, or 2
     rep_min: int | None = None
     rep_max: int | None = None
@@ -56,6 +60,7 @@ class HistoryRow(BaseModel):
     rest3: str
     rest4: str
     notes: str
+    rir: str = ""  # reps left in the tank after the last set: "0", "1", "2", "3+" or ""
 
 
 class ExerciseProgress(BaseModel):
@@ -121,6 +126,7 @@ class CompletedExercise(BaseModel):
     set_results: list[str]
     rest_times: list[str]
     notes: str
+    rir: str = ""  # reps left in the tank after the last set (optional)
 
 
 class CompleteWorkoutRequest(BaseModel):
