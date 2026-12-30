@@ -244,3 +244,21 @@ export function tickSet(day: ExerciseDay | undefined, rows: RowView[], key: stri
     : { done: true, amount: row.amount, weight: row.weight, frozen: true };
   return { ...base, sets: { ...base.sets, [key]: next } };
 }
+
+/**
+ * Set one set's load and copy it to the later sets (in row order, both sides) that aren't logged and
+ * have no load of their own yet (29 Dec review: a heavier band meant up to 6 separate edits). Copying
+ * never ticks a set; it only saves typing, and suggests nothing.
+ */
+export function carryLoad(cur: ExerciseDay | undefined, rows: RowView[], key: string, weight: string): ExerciseDay {
+  const base = cur ?? { sets: {} };
+  const sets: Record<string, SetEntry> = { ...base.sets };
+  const blank: SetEntry = { done: false, amount: "", weight: "" };
+  sets[key] = { ...(sets[key] ?? blank), weight };
+  const at = rows.findIndex((r) => r.key === key);
+  for (const r of rows.slice(at + 1)) {
+    const e = sets[r.key];
+    if (!e || (!e.done && e.weight === "")) sets[r.key] = { ...(e ?? blank), weight };
+  }
+  return { ...base, sets };
+}

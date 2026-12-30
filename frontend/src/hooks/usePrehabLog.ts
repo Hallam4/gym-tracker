@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, PREHAB_HISTORY_LIMIT, PrehabSetRow } from "../api/gym";
 import { PrehabExercise } from "../data/prehabData";
 import {
-  Effort, ExerciseDay, LogDay, RowView, SetEntry,
+  Effort, ExerciseDay, LogDay, RowView, SetEntry, carryLoad,
   ensureDay, exercisePayload, lastSets, localDateStr, logExercise, logId, rowsFor, tickSet,
 } from "../lib/prehabLog";
 import { SentMark, applyEdit, pendingDayRow, rollDay, seedFromSheet, withDayJob } from "../lib/prehabDay";
@@ -337,7 +337,8 @@ export function usePrehabLog(levels: Record<string, number>, onNewDay?: () => vo
   );
 
   const setWeight = useCallback((id: string, key: string, v: string) => {
-    change(id, (cur) => entryWith(cur, key, { weight: v }), (next) => next.sets[key]?.done === true);
+    // The load carries to the later sets not yet logged or set (lib/prehabLog.carryLoad).
+    change(id, (cur, rows) => carryLoad(cur, rows, key, v), (next) => next.sets[key]?.done === true);
   }, [change]);
 
   const setAmount = useCallback((id: string, key: string, v: string) => {
