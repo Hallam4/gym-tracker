@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, type PREntry } from "../api/gym";
 import { fmtDate } from "../utils/formatDate";
-import { getNextWorkoutType } from "../utils/workoutRotation";
+import { ROTATION, getNextWorkoutType } from "../utils/workoutRotation";
 import StreakDashboard from "./StreakDashboard";
 import BodyMap from "./BodyMap";
 import InactivityNudge from "./InactivityNudge";
@@ -11,9 +11,11 @@ type Tab = "home" | "today" | "history" | "progress";
 
 interface Props {
   onNavigate: (tab: Tab) => void;
+  /** Open Today on this workout. */
+  onStartWorkout?: (type: string) => void;
 }
 
-export default function HomeDashboard({ onNavigate }: Props) {
+export default function HomeDashboard({ onNavigate, onStartWorkout }: Props) {
   const { data: prData } = useQuery({
     queryKey: ["prs"],
     queryFn: api.getPRs,
@@ -24,9 +26,13 @@ export default function HomeDashboard({ onNavigate }: Props) {
     queryFn: api.getStreaks,
   });
 
-  const { data: sessionsData } = useQuery({
-    queryKey: ["history-sessions", { limit: 5 }],
-    queryFn: () => api.getHistorySessions({ limit: 5 }),
+  // Each rotation workout's most recent session (one small request each): "Next up" needs the last
+  // date of all four, and one can be months back (L2: March), far past the last few sessions.
+  const lastByType = useQueries({
+    queries: ROTATION.map((code) => ({
+      queryKey: ["history-sessions", "last", code],
+      queryFn: () => api.getHistorySessions({ type: code, limit: 1 }),
+    })),
   });
 
   const today = new Date().toISOString().slice(0, 10);
@@ -39,8 +45,11 @@ export default function HomeDashboard({ onNavigate }: Props) {
     : null;
   const doneToday = lastWorkoutDate === today;
 
-  const sessions = sessionsData?.sessions ?? [];
-  const nextWorkout = getNextWorkoutType(sessions);
+  const lastSessions = lastByType.flatMap((q) => q.data?.sessions ?? []);
+  // Wait for all four: a missing one would look "never done" and jump the queue.
+  const nextWorkout = lastByType.every((q) => q.isSuccess) ? getNextWorkoutType(lastSessions, today) : null;
+  // Every Start button opens the workout "Next up" names (it always opened U1).
+  const start = () => (nextWorkout && onStartWorkout ? onStartWorkout(nextWorkout.code) : onNavigate("today"));
 
   const now = new Date();
   const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -62,7 +71,7 @@ export default function HomeDashboard({ onNavigate }: Props) {
         <InactivityNudge
           daysSinceLastWorkout={daysSinceLastWorkout}
           currentStreakWeeks={streakData?.streaks.current_streak ?? 0}
-          onStartWorkout={() => onNavigate("today")}
+          onStartWorkout={start}
         />
       )}
 
@@ -77,8 +86,9 @@ export default function HomeDashboard({ onNavigate }: Props) {
         <NextWorkoutCard
           nextType={nextWorkout.code}
           nextLabel={nextWorkout.label}
+          daysSince={nextWorkout.daysSince}
           doneToday={doneToday}
-          onStartWorkout={() => onNavigate("today")}
+          onStartWorkout={start}
         />
       )}
 
@@ -123,7 +133,7 @@ export default function HomeDashboard({ onNavigate }: Props) {
       )}
 
       <button
-        onClick={() => onNavigate("today")}
+        onClick={start}
         className="w-full py-4 rounded-2xl bg-blue-600 text-white font-bold text-base touch-target shadow-lg shadow-blue-600/20 hover:brightness-110 active:scale-[0.98] active:bg-blue-700 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-950"
       >
         Start Workout

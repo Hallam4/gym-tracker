@@ -38,6 +38,7 @@ import HomeDashboard from "./components/HomeDashboard";
 import PrehabTab from "./components/PrehabTab";
 import { browserWakeEnv, keepScreenAwake } from "./lib/wakeLock";
 import { updateAction } from "./lib/appUpdate";
+import { latestInProgress } from "./lib/sessionStore";
 
 type Tab = "home" | "today" | "history" | "progress" | "prehab";
 
@@ -66,7 +67,11 @@ function saveHiddenTabs(hidden: Set<string>) {
 export default function App() {
   // Keep the screen on while the app is open, on every tab (user, 29 Dec 2026).
   useEffect(() => keepScreenAwake(browserWakeEnv()), []);
-  const [tab, setTab] = useState<Tab>("home");
+  // Open on Today when a workout is in progress (after the phone reloads the app mid-workout).
+  const [tab, setTab] = useState<Tab>(() => {
+    try { return latestInProgress(localStorage, ["U1", "L1", "U2", "L2", "Arm"], Date.now()) ? "today" : "home"; } catch { return "home"; }
+  });
+  const [startRequest, setStartRequest] = useState<{ type: string; at: number } | null>(null);
   const [hiddenTabs, setHiddenTabs] = useState<Set<string>>(loadHiddenTabs);
   const [showSettings, setShowSettings] = useState(false);
   const [workoutActive, setWorkoutActive] = useState(false);
@@ -209,10 +214,10 @@ export default function App() {
       )}
 
       <main>
-        {tab === "home" && <HomeDashboard onNavigate={setTab} />}
+        {tab === "home" && <HomeDashboard onNavigate={setTab} onStartWorkout={(type) => { setStartRequest({ type, at: Date.now() }); setTab("today"); }} />}
         {/* TodayWorkout stays mounted so timer/scroll/state survive tab switches */}
         <div style={{ display: tab === "today" ? "block" : "none" }} role="tabpanel" id="tabpanel-today" aria-labelledby="tab-today">
-          <ErrorBoundary><TodayWorkout onActiveChange={setWorkoutActive} active={tab === "today"} /></ErrorBoundary>
+          <ErrorBoundary><TodayWorkout onActiveChange={setWorkoutActive} active={tab === "today"} startRequest={startRequest} /></ErrorBoundary>
         </div>
         {tab === "history" && <WorkoutBrowser />}
         {tab === "progress" && <ProgressCharts />}

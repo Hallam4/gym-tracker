@@ -4,6 +4,8 @@ import { api } from "../api/gym";
 interface Props {
   nextType: string;
   nextLabel: string;
+  /** Days since this workout was last done; null if never. */
+  daysSince?: number | null;
   doneToday: boolean;
   onStartWorkout: () => void;
 }
@@ -11,6 +13,7 @@ interface Props {
 export default function NextWorkoutCard({
   nextType,
   nextLabel,
+  daysSince,
   doneToday,
   onStartWorkout,
 }: Props) {
@@ -38,6 +41,9 @@ export default function NextWorkoutCard({
           </p>
           <p className="text-base font-bold text-white mt-0.5">
             {nextType} — {nextLabel}
+          </p>
+          <p className="text-xs text-gray-400 mt-0.5">
+            {daysSince == null ? "Not done yet" : daysSince === 0 ? "Last done today" : `Last done ${daysSince} day${daysSince === 1 ? "" : "s"} ago`}
           </p>
         </div>
         <span className="text-gray-500 text-xl">&#8250;</span>

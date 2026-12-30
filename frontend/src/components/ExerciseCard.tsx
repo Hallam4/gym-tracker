@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { Exercise } from "../api/gym";
+import { commitWeight, sanitizeWeightDraft } from "../lib/prehabSession";
 
 const MAX_SETS = 5;
 
@@ -21,6 +22,8 @@ interface Props {
   lastGroupSetTime: number | null;
   onSetComplete: (setIndex: number, reps: number) => void;
   onSetUndo?: (setIndex: number) => void;
+  /** Reps changed on a set already logged: no new set, so no rest timer and no new set time. */
+  onSetRepsChange?: (setIndex: number, reps: number) => void;
   onSetTimeCapture?: (setIndex: number, time: number | null) => void;
   onWeightChange: (weight: string) => void;
   onNotesChange?: (notes: string) => void;
@@ -41,6 +44,7 @@ export default function ExerciseCard({
   lastGroupSetTime,
   onSetComplete,
   onSetUndo,
+  onSetRepsChange,
   onSetTimeCapture,
   onWeightChange,
   onNotesChange,
@@ -120,14 +124,46 @@ export default function ExerciseCard({
     };
   }, []);
 
+  // Typing a weight: same rules as Prehab's box. The draft starts empty on focus (the weight shows as
+  // the placeholder) so iOS can't append to it; tapping away untyped keeps the weight.
+  const [weightDraft, setWeightDraft] = useState<string | null>(null);
+  const commitTypedWeight = useCallback(() => {
+    if (weightDraft === null) return;
+    const next = commitWeight(weightDraft, localWeight);
+    setWeightDraft(null);
+    if (next !== localWeight) {
+      setLocalWeight(next);
+      onWeightChange(next);
+    }
+  }, [weightDraft, localWeight, onWeightChange]);
+
   const adjustWeight = useCallback(
     (delta: number) => {
-      const current = parseFloat(localWeight) || 0;
-      const newWeight = Math.max(0, current + delta).toString();
+      const base = weightDraft !== null ? commitWeight(weightDraft, localWeight) : localWeight;
+      setWeightDraft(null);
+      const current = parseFloat(base) || 0;
+      const newWeight = String(Math.max(0, Math.round((current + delta) * 100) / 100));
       setLocalWeight(newWeight);
       onWeightChange(newWeight);
     },
-    [localWeight, onWeightChange]
+    [weightDraft, localWeight, onWeightChange]
+  );
+
+  /** Take a logged set back (now only from its Undo button: a stray tap no longer deletes it). */
+  const undoSet = useCallback(
+    (setIndex: number) => {
+      const newSets = [...completedSets];
+      const newTimes = [...setTimes];
+      newSets[setIndex] = null;
+      newTimes[setIndex] = null;
+      setJustCompleted(null);
+      setActiveSetIndex(null);
+      onSetUndo?.(setIndex);
+      onSetTimeCapture?.(setIndex, null);
+      setCompletedSets(newSets);
+      setSetTimes(newTimes);
+    },
+    [completedSets, setTimes, onSetUndo, onSetTimeCapture]
   );
 
   const handleSetTap = useCallback(
@@ -135,22 +171,18 @@ export default function ExerciseCard({
       const newSets = [...completedSets];
       const newTimes = [...setTimes];
       if (newSets[setIndex] !== null) {
-        newSets[setIndex] = null;
-        newTimes[setIndex] = null;
-        setJustCompleted(null);
-        setActiveSetIndex(null);
-        onSetUndo?.(setIndex);
-        onSetTimeCapture?.(setIndex, null);
-      } else {
-        newSets[setIndex] = targetReps;
-        newTimes[setIndex] = timerSeconds;
-        onSetComplete(setIndex, targetReps);
-        onSetTimeCapture?.(setIndex, timerSeconds);
-        setJustCompleted(setIndex);
-        setActiveSetIndex(setIndex);
-        if (popTimerRef.current) clearTimeout(popTimerRef.current);
-        popTimerRef.current = setTimeout(() => setJustCompleted(null), 300);
+        // A logged set: select it (to fix its reps or undo it), or tap again to put it down.
+        setActiveSetIndex((cur) => (cur === setIndex ? null : setIndex));
+        return;
       }
+      newSets[setIndex] = targetReps;
+      newTimes[setIndex] = timerSeconds;
+      onSetComplete(setIndex, targetReps);
+      onSetTimeCapture?.(setIndex, timerSeconds);
+      setJustCompleted(setIndex);
+      setActiveSetIndex(setIndex);
+      if (popTimerRef.current) clearTimeout(popTimerRef.current);
+      popTimerRef.current = setTimeout(() => setJustCompleted(null), 300);
       setCompletedSets(newSets);
       setSetTimes(newTimes);
     },
@@ -164,13 +196,11 @@ export default function ExerciseCard({
       const newReps = Math.max(0, current + delta);
       newSets[setIndex] = newReps;
       setCompletedSets(newSets);
-      const newTimes = [...setTimes];
-      newTimes[setIndex] = timerSeconds;
-      setSetTimes(newTimes);
-      onSetComplete(setIndex, newReps);
-      onSetTimeCapture?.(setIndex, timerSeconds);
+      // Fixing reps keeps the set's time and doesn't restart the rest timer.
+      if (onSetRepsChange) onSetRepsChange(setIndex, newReps);
+      else onSetComplete(setIndex, newReps);
     },
-    [completedSets, setTimes, targetReps, timerSeconds, onSetComplete, onSetTimeCapture]
+    [completedSets, targetReps, onSetComplete, onSetRepsChange]
   );
 
   const handleNotesChange = useCallback(
@@ -295,9 +325,14 @@ export default function ExerciseCard({
           {/* Previous session context + Skip */}
           <div className="flex items-center justify-between mt-3 mb-3">
             {exercise.prev_sets && exercise.prev_sets.length > 0 ? (
-              <div className="text-[11px] text-gray-500">
-                Last: {fmtPrevSets(exercise.prev_sets)}
-                {exercise.prev_weight != null && ` @ ${exercise.prev_weight}kg`}
+              <div className="min-w-0 text-[11px] text-gray-500">
+                <div>
+                  Last: {fmtPrevSets(exercise.prev_sets)}
+                  {exercise.prev_weight != null && ` @ ${exercise.prev_weight}kg`}
+                </div>
+                {exercise.prev_notes && (
+                  <div className="text-gray-400 truncate" title={exercise.prev_notes}>Note: {exercise.prev_notes}</div>
+                )}
               </div>
             ) : <div />}
             {onSkipToggle && (
@@ -327,7 +362,21 @@ export default function ExerciseCard({
               -
             </button>
             <div className="text-center" aria-live="polite">
-              <div className="text-2xl font-bold text-white tabular-nums">{localWeight} <span className="text-sm font-normal text-gray-300">kg</span></div>
+              <div className="flex items-baseline justify-center gap-1">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={weightDraft ?? localWeight}
+                  placeholder={localWeight === "" ? "0" : localWeight}
+                  onFocus={() => setWeightDraft("")}
+                  onChange={(e) => setWeightDraft(sanitizeWeightDraft(e.target.value))}
+                  onBlur={commitTypedWeight}
+                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                  aria-label={`Weight for ${exercise.name}, ${localWeight} kg, tap to type`}
+                  className="w-[84px] bg-transparent text-center text-2xl font-bold text-white tabular-nums placeholder-white focus:placeholder-gray-500 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                />
+                <span className="text-sm font-normal text-gray-300">kg</span>
+              </div>
               {prevWeight != null && (
                 <div className="text-[10px] text-gray-500 mt-0.5">
                   prev {prevWeight}kg
@@ -393,7 +442,7 @@ export default function ExerciseCard({
               }
 
               const ariaLabel = isDone
-                ? `Set ${i + 1}: ${reps} reps completed. Tap to undo.`
+                ? `Set ${i + 1}: ${reps} reps completed. Tap to select, to change its reps or undo it.`
                 : isBonus
                   ? `Bonus set ${i + 1 - setMax}. Tap to log.`
                   : isInRange
@@ -424,28 +473,39 @@ export default function ExerciseCard({
                       {prevRep}
                     </div>
                   )}
-                  {isDone && activeSetIndex === i && (
-                    <div className="flex justify-center gap-1 mt-0.5">
-                      <button
-                        onClick={() => handleRepsAdjust(i, -1)}
-                        aria-label={`Decrease reps for set ${i + 1}`}
-                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-sm font-medium text-gray-300 rounded-lg hover:bg-gray-800 active:bg-gray-700 active:scale-90 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      >
-                        -
-                      </button>
-                      <button
-                        onClick={() => handleRepsAdjust(i, 1)}
-                        aria-label={`Increase reps for set ${i + 1}`}
-                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-sm font-medium text-gray-300 rounded-lg hover:bg-gray-800 active:bg-gray-700 active:scale-90 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      >
-                        +
-                      </button>
-                    </div>
-                  )}
                 </div>
               );
             })}
           </div>
+
+          {/* The selected logged set: fix its reps or undo it (a tap on a set no longer deletes it) */}
+          {activeSetIndex !== null && completedSets[activeSetIndex] !== null && (
+            <div className="flex items-center justify-center gap-2 mt-2" role="group" aria-label={`Set ${activeSetIndex + 1}`}>
+              <span className="text-xs text-gray-400 mr-1">Set {activeSetIndex + 1}</span>
+              <button
+                onClick={() => handleRepsAdjust(activeSetIndex, -1)}
+                aria-label={`Decrease reps for set ${activeSetIndex + 1}`}
+                className="w-11 h-11 rounded-full bg-gray-800 text-white text-lg font-bold touch-target flex items-center justify-center ring-1 ring-gray-700/50 active:scale-90 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                −
+              </button>
+              <span className="min-w-[56px] text-center text-sm font-semibold text-white tabular-nums">{completedSets[activeSetIndex]} reps</span>
+              <button
+                onClick={() => handleRepsAdjust(activeSetIndex, 1)}
+                aria-label={`Increase reps for set ${activeSetIndex + 1}`}
+                className="w-11 h-11 rounded-full bg-gray-800 text-white text-lg font-bold touch-target flex items-center justify-center ring-1 ring-gray-700/50 active:scale-90 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                +
+              </button>
+              <button
+                onClick={() => undoSet(activeSetIndex)}
+                aria-label={`Undo set ${activeSetIndex + 1}`}
+                className="ml-2 px-3 h-11 rounded-xl bg-gray-800 text-amber-300 text-sm font-semibold touch-target ring-1 ring-gray-700/50 active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                Undo
+              </button>
+            </div>
+          )}
 
           {/* Notes -- editable textarea */}
           <label className="sr-only" htmlFor={`notes-${exercise.sheet_row}`}>

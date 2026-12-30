@@ -1,4 +1,4 @@
-const ROTATION = ["U1", "L1", "U2", "L2"] as const;
+export const ROTATION = ["U1", "L1", "U2", "L2"] as const;
 
 const LABEL_TO_CODE: Record<string, string> = {
   "Upper 1": "U1",
@@ -15,17 +15,31 @@ const CODE_TO_LABEL: Record<string, string> = {
   L2: "Lower 2 — Hypertrophy",
 };
 
-export function getNextWorkoutType(sessions: { day: string }[]): {
+/**
+ * Next up: of the four rotation workouts, the one that has waited longest (one never done comes
+ * first), with the days since. Arms never counts. 29 Dec review: the old "day after the last one"
+ * rule let L2 slip to 4 of his last 60 sessions. Ties go in rotation order.
+ */
+export function getNextWorkoutType(sessions: { date: string; day: string }[], today: string = new Date().toISOString().slice(0, 10)): {
   code: string;
   label: string;
+  daysSince: number | null;
 } | null {
-  for (const session of sessions) {
-    const code = LABEL_TO_CODE[session.day];
+  const last = new Map<string, string>();
+  for (const s of sessions) {
+    const code = LABEL_TO_CODE[s.day];
     if (!code || code === "Arm") continue;
-    const idx = ROTATION.indexOf(code as (typeof ROTATION)[number]);
-    if (idx === -1) continue;
-    const nextCode = ROTATION[(idx + 1) % ROTATION.length];
-    return { code: nextCode, label: CODE_TO_LABEL[nextCode] };
+    if (!last.has(code) || s.date > last.get(code)!) last.set(code, s.date);
   }
-  return { code: "U1", label: CODE_TO_LABEL["U1"] };
+  let pick: string = ROTATION[0];
+  for (const code of ROTATION) {
+    const a = last.get(code);
+    const b = last.get(pick);
+    if (b === undefined) break; // pick has never been done: nothing waits longer
+    if (a === undefined || a < b) pick = code;
+  }
+  const lastDate = last.get(pick);
+  const daysSince = lastDate === undefined ? null
+    : Math.round((Date.parse(today + "T12:00:00Z") - Date.parse(lastDate + "T12:00:00Z")) / 86_400_000);
+  return { code: pick, label: CODE_TO_LABEL[pick], daysSince };
 }

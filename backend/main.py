@@ -86,6 +86,7 @@ def _enrich_with_progression(session: WorkoutSession):
             ex.prev_sets = result["prev_sets"]
             ex.prev_weight = result["prev_weight"]
             ex.working_weight = result["working_weight"]
+            ex.prev_notes = result["prev_notes"]
             ex.sessions_at_ceiling = result["sessions_at_ceiling"]
 
 

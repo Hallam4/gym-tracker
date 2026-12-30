@@ -19,6 +19,8 @@ export interface Exercise {
   prev_weight?: number | null;
   /** The last non-deload weight (a strength card starts here). */
   working_weight?: number | null;
+  /** The note from the last session of this exercise. */
+  prev_notes?: string | null;
   sessions_at_ceiling?: number | null;
   rep_min?: number | null;
   rep_max?: number | null;

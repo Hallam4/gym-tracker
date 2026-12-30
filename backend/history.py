@@ -645,6 +645,8 @@ def compute_double_progression(
         # The last working (non-deload) weight: where a strength card starts, so a deload week
         # doesn't reset it (review, 30 Dec 2026). prev_weight can be the deload.
         "working_weight": base_weight,
+        # What he noted last time (seat notch, bench hole...), shown on the card next to "Last:".
+        "prev_notes": (prev.get("notes") or "").strip(),
         "sessions_at_ceiling": sessions_at_ceiling,
     }
 

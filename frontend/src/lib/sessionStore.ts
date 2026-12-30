@@ -110,3 +110,16 @@ export function clearSession(s: Store, type: string): void {
   s.removeItem(sessionKey(type));
   clearLegacy(s, type);
 }
+
+/** The workout type to reopen: one with a set logged, still current, changed most recently. */
+export function latestInProgress(s: Store, types: string[], now: number): string | null {
+  let best: { type: string; at: number } | null = null;
+  for (const type of types) {
+    const p = parse(s.getItem(sessionKey(type)));
+    const at = (p as { updatedAt?: unknown } | null)?.updatedAt;
+    if (!valid(p) || typeof at !== "number" || !stillCurrent(at, now)) continue;
+    const anySet = Object.values(p.setResults).some((sets) => sets.some((r) => r !== null));
+    if (anySet && (!best || at > best.at)) best = { type, at };
+  }
+  return best?.type ?? null;
+}

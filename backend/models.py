@@ -20,6 +20,7 @@ class Exercise(BaseModel):
     prev_sets: list[int] | None = None
     prev_weight: float | None = None
     working_weight: float | None = None  # last non-deload weight; a strength card starts here
+    prev_notes: str | None = None  # the note from the last session of this exercise
     sessions_at_ceiling: int | None = None  # 0, 1, or 2
     rep_min: int | None = None
     rep_max: int | None = None

@@ -157,3 +157,21 @@ def test_a_failed_history_read_stops_the_save_instead_of_skipping_the_duplicate_
     finally:
         sc2.invalidate, sc2.fetch_tab, sc2.append_rows = orig
     assert appended == []
+
+
+# ── Batch 1, #13: last session's note goes to the card ───────────────────────────────────────────
+
+def test_progression_returns_the_last_sessions_note():
+    from test_history import make_row
+    rows = [
+        make_row("2026-01-05", 80, [8, 8, 8], 3, notes="seat notch 4, bench 2nd hole"),
+        make_row("2026-01-03", 80, [8, 8, 8], 3, notes="older note"),
+    ]
+    r = history.compute_double_progression("Bench", 8, 12, rows, current_target=10)
+    assert r["prev_notes"] == "seat notch 4, bench 2nd hole"
+
+
+def test_no_note_is_an_empty_string():
+    from test_history import make_row
+    r = history.compute_double_progression("Bench", 8, 12, [make_row("2026-01-05", 80, [8, 8, 8], 3)], current_target=10)
+    assert r["prev_notes"] == ""

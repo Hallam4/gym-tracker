@@ -11,7 +11,8 @@ import WorkoutSummary from "./WorkoutSummary";
 import FloatingTimerDock from "./FloatingTimerDock";
 import { saveWorkout } from "../lib/workoutSave";
 import { startingWeight } from "../lib/workoutWeight";
-import { clearSession, workoutDate } from "../lib/sessionStore";
+import { clearSession, latestInProgress, workoutDate } from "../lib/sessionStore";
+import { groupProgress, nextOpenGroup } from "../lib/cardFlow";
 
 const TYPES = ["U1", "L1", "U2", "L2", "Arm"] as const;
 const TYPE_LABELS: Record<string, string> = {
@@ -25,8 +26,17 @@ const TYPE_LABELS: Record<string, string> = {
 const MAX_SETS = 5;
 const REST_DURATION_S = 240; // 4 minutes
 
-export default function TodayWorkout({ onActiveChange, active = true }: { onActiveChange?: (active: boolean) => void; active?: boolean }) {
-  const [selectedType, setSelectedType] = useState<string>("U1");
+export default function TodayWorkout({ onActiveChange, active = true, startRequest }: {
+  onActiveChange?: (active: boolean) => void;
+  active?: boolean;
+  /** Home's "Next up" / Start: open this workout (a new `at` each tap). */
+  startRequest?: { type: string; at: number } | null;
+}) {
+  // Open on the workout in progress, if any (29 Dec review: after the phone reloaded the app it
+  // reopened on U1 and the sets looked gone).
+  const [selectedType, setSelectedType] = useState<string>(() => {
+    try { return latestInProgress(localStorage, [...TYPES], Date.now()) ?? "U1"; } catch { return "U1"; }
+  });
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
@@ -368,6 +378,20 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
     [timerSeconds, updateSessionState, session?.exercises, sessionState.setResults, initAudioCtx]
   );
 
+  /** Reps fixed on a set already logged: update it only (no rest timer, no new set time). */
+  const handleSetRepsChange = useCallback(
+    (exercise: WorkoutSession["exercises"][0], setIndex: number, reps: number) => {
+      updateSessionState((prev) => {
+        const results = { ...prev.setResults };
+        const exSets = [...(results[exercise.name] || Array.from({ length: MAX_SETS }, () => null))];
+        exSets[setIndex] = reps;
+        results[exercise.name] = exSets;
+        return { ...prev, setResults: results };
+      });
+    },
+    [updateSessionState]
+  );
+
   const handleSetUndo = useCallback(
     (exercise: WorkoutSession["exercises"][0], setIndex: number) => {
       updateSessionState((prev) => {
@@ -535,6 +559,50 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
   useEffect(() => {
     onActiveChange?.(workoutActive);
   }, [workoutActive, onActiveChange]);
+
+  // Home's "Next up": open the workout it names (it always opened U1). Mid-workout, ask first.
+  useEffect(() => {
+    if (!startRequest || startRequest.type === selectedType) return;
+    if (workoutActive) setPendingTypeSwitch(startRequest.type);
+    else switchToType(startRequest.type);
+    // Only a new tap (a new `at`) acts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startRequest?.at]);
+
+  // The open card: the first unfinished exercise (or superset) opens; finishing its required sets
+  // folds it and opens the next. Manual opening and folding still work in between.
+  const groupsForFlow = groupExercises(mergedExercises).map((g) => ({ groupId: g.groupId, size: g.exercises.length }));
+  const flow = groupProgress(groupsForFlow, progressMap);
+  const flowSig = JSON.stringify(flow);
+  const flowKey = `${selectedType}-${resetKey}`;
+  const autoOpenedFor = useRef<string | null>(null);
+  const wasDone = useRef<Map<number, boolean>>(new Map());
+  useEffect(() => {
+    const gp = JSON.parse(flowSig) as typeof flow;
+    if (gp.length === 0 || gp.some((g) => !g.known)) return;
+    const isDone = (g: (typeof gp)[number]) => !(g.total > 0 && g.done < g.total);
+    if (autoOpenedFor.current !== flowKey) {
+      autoOpenedFor.current = flowKey;
+      wasDone.current = new Map(gp.map((g) => [g.groupId, isDone(g)]));
+      const first = nextOpenGroup(gp);
+      setExpandedGroups(first === null ? new Set() : new Set([first]));
+      return;
+    }
+    for (const g of gp) {
+      const done = isDone(g);
+      const before = wasDone.current.get(g.groupId);
+      wasDone.current.set(g.groupId, done);
+      if (done && before === false) {
+        const next = nextOpenGroup(gp, g.groupId);
+        setExpandedGroups((prev) => {
+          const s = new Set(prev);
+          s.delete(g.groupId);
+          if (next !== null) s.add(next);
+          return s;
+        });
+      }
+    }
+  }, [flowSig, flowKey]);
 
   if (isLoading) return (
     <div className="space-y-4 py-4" role="status">
@@ -737,6 +805,7 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
                 lastGroupSetTime={groupLastSetTime.get(ex.superset_group) ?? null}
                 onSetComplete={(setIdx, reps) => handleSetComplete(ex, setIdx, reps)}
                 onSetUndo={(setIdx) => handleSetUndo(ex, setIdx)}
+                onSetRepsChange={(setIdx, reps) => handleSetRepsChange(ex, setIdx, reps)}
                 onSetTimeCapture={(setIdx, time) => handleSetTimeCapture(ex, setIdx, time)}
                 initialSetTimes={sessionState.setTimes[ex.name]}
                 onWeightChange={(w) => handleWeightChange(ex, w)}
@@ -749,12 +818,8 @@ export default function TodayWorkout({ onActiveChange, active = true }: { onActi
                 onSkipToggle={() => handleSkipToggle(ex)}
                 hideSetInfo={group.isSuperset}
                 className={group.isSuperset ? "mb-1" : "mb-3"}
-                {...(group.isSuperset
-                  ? {
-                      expanded: expandedGroups.has(group.groupId),
-                      onToggleExpand: () => toggleGroup(group.groupId),
-                    }
-                  : {})}
+                expanded={expandedGroups.has(group.groupId)}
+                onToggleExpand={() => toggleGroup(group.groupId)}
               />
             ))}
           </div>

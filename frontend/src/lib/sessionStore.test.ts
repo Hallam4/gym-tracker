@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KEEP_PAST_MIDNIGHT_MS, readSession, sessionKey, workoutDate, writeSession } from "./sessionStore";
+import { KEEP_PAST_MIDNIGHT_MS, latestInProgress, readSession, sessionKey, workoutDate, writeSession } from "./sessionStore";
 
 class MemStorage {
   m = new Map<string, string>();
@@ -82,5 +82,23 @@ describe("workoutDate: the date a workout is saved under", () => {
   });
   it("is today when no set has been logged", () => {
     expect(workoutDate(null, at(30, 0, 40))).toBe("2026-12-30");
+  });
+});
+
+describe("latestInProgress: the workout to reopen", () => {
+  it("is the one with sets logged, changed most recently", () => {
+    const s = new MemStorage();
+    writeSession(s, "U1", state(), at(30, 9));
+    writeSession(s, "L1", state(), at(30, 10));
+    writeSession(s, "U2", state({ setResults: {} }), at(30, 11)); // opened, nothing logged
+    expect(latestInProgress(s, ["U1", "L1", "U2", "L2", "Arm"], at(30, 12))).toBe("L1");
+  });
+  it("none when nothing is in progress or it's abandoned", () => {
+    const s = new MemStorage();
+    expect(latestInProgress(s, ["U1"], at(30, 12))).toBeNull();
+    writeSession(s, "U1", state({ setResults: { Squat: [null, null] } }), at(30, 9));
+    expect(latestInProgress(s, ["U1"], at(30, 12))).toBeNull();
+    writeSession(s, "L1", state(), at(28, 9));
+    expect(latestInProgress(s, ["L1"], at(30, 12))).toBeNull();
   });
 });
